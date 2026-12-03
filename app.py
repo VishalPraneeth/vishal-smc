@@ -476,5 +476,5 @@ def boot():
 
 if __name__ == "__main__":
     boot()
-    print(f"Market LAB: http://localhost:{PORT}", flush=True)
+    print(f"Vishal's SMC: http://localhost:{PORT}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

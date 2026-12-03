@@ -192,7 +192,7 @@ table.ag td{padding:2px 4px;text-align:right;font-family:"JetBrains Mono";font-s
 <div class="tipc" id="tip"></div>
 <div id="modal"><div class="box">
   <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><div style="font-size:22px;font-weight:800" id="mname"></div><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><button class="close" style="position:static" id="mx">✕</button></div>
-  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="matr" title="Supertrend (ATR 14) — multiplier"></select></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
   <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
   <div class="muted" style="font-size:11px;margin-top:8px">Scroll or pinch to zoom · drag to move · switch each layer above · the last candle updates live every 3 seconds</div>
 </div></div>
@@ -595,15 +595,80 @@ new ResizeObserver(() => { if (DATA && ST.view === "horizon") drawHorizon(); }).
 route();
 
 // ---------- chart pop-up ----------
-let MC, MS, MV, MD = null, MTF = "5m", MSYM = null, MQ = null;
-const LAY = {ob: true, fvg: true, structure: true, liquidity: true, vwap: true};
-function openChart(sym) { MSYM = sym; MTF = isIdx(sym) ? "5m" : "1d"; $("modal").style.display = "flex"; mload(); clearInterval(MQ); MQ = setInterval(mlive, 3000); }
+let MC, MS, MV, MA, MB, MD = null, MTF = "5m", MSYM = null, MQ = null;
+const LAY = {ob: true, fvg: false, structure: true, liquidity: true, vwap: true};
+const IST_TZ = "Asia/Kolkata";
+function istTick(t, type) {     // time-axis labels in IST (Lightweight Charts' default formatter prints UTC)
+  if (typeof t !== "number") return null;
+  const o = type === 0 ? {year: "numeric", timeZone: IST_TZ}
+    : type === 1 ? {month: "short", timeZone: IST_TZ}
+    : type === 2 ? {day: "2-digit", month: "short", timeZone: IST_TZ}
+    : {hour: "2-digit", minute: "2-digit", hour12: false, timeZone: IST_TZ};
+  return new Date(t * 1000).toLocaleString("en-IN", o);
+}
+const ST_UP = "#16a34a", ST_DN = "#dc2626";   // Supertrend: green when price is above the line, red below
+const ATR_MULTS = [["", "Supertrend off"], ["1", "Supertrend ×1.0"], ["1.1", "Supertrend ×1.1"], ["1.2", "Supertrend ×1.2"], ["1.3", "Supertrend ×1.3"], ["1.4", "Supertrend ×1.4"], ["1.5", "Supertrend ×1.5"], ["1.6", "Supertrend ×1.6"], ["1.7", "Supertrend ×1.7"], ["1.8", "Supertrend ×1.8"], ["1.9", "Supertrend ×1.9"], ["2", "Supertrend ×2.0"]];
+let MATR = "1.5";                // Supertrend multiplier; "" turns the line off
+function atr14(cs) {             // Wilder ATR(14), same smoothing as sm/structure.py
+  const out = new Array(cs.length);
+  let a = null;
+  for (let i = 0; i < cs.length; i++) {
+    const h = cs[i].high, l = cs[i].low, pc = i ? cs[i - 1].close : null;
+    const tr = pc == null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+    a = a == null ? tr : a + (tr - a) / 14;
+    out[i] = i >= 14 ? a : null;
+  }
+  return out;
+}
+function supertrend(cs, k) {     // standard Supertrend: hl2 ± k*ATR, ratcheted, flipped on a close
+  const a = atr14(cs), n = cs.length;
+  const up = new Array(n).fill(null), dn = new Array(n).fill(null), line = new Array(n).fill(null);
+  let trend = 1;
+  for (let i = 0; i < n; i++) {
+    if (a[i] == null) continue;
+    const hl2 = (cs[i].high + cs[i].low) / 2;
+    const bu = hl2 - k * a[i], bd = hl2 + k * a[i];
+    if (i === 0 || up[i - 1] == null) { up[i] = bu; dn[i] = bd; }
+    else {
+      up[i] = cs[i - 1].close > up[i - 1] ? Math.max(bu, up[i - 1]) : bu;
+      dn[i] = cs[i - 1].close < dn[i - 1] ? Math.min(bd, dn[i - 1]) : bd;
+      if (trend === 1 && cs[i].close < up[i - 1]) trend = -1;
+      else if (trend === -1 && cs[i].close > dn[i - 1]) trend = 1;
+    }
+    line[i] = trend === 1 ? up[i] : dn[i];
+  }
+  return line;
+}
+function openChart(sym) { MSYM = sym; MTF = "5m"; $("modal").style.display = "flex"; mload(); clearInterval(MQ); MQ = setInterval(mlive, 3000); }
 function mclose() { $("modal").style.display = "none"; clearInterval(MQ); }
 $("mx").onclick = mclose; $("modal").onclick = e => { if (e.target.id === "modal") mclose(); }; addEventListener("keydown", e => { if (e.key === "Escape") mclose(); });
 function mbar() {
   $("mtfs").innerHTML = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["60m", "1H"], ["1d", "D"]].map(([k, l]) => `<button class="mbtn ${k === MTF ? "on" : ""}" data-tf="${k}">${l}</button>`).join(" ");
   $("mlay").innerHTML = [["ob", "Order block"], ["fvg", "Fair value gaps"], ["structure", "Structure"], ["liquidity", "Liquidity"], ["vwap", "VWAP"], ["trades", "Trades"]].map(([k, l]) => `<button class="mbtn ${LAY[k] ? "on" : ""}" data-l="${k}">${l}</button>`).join(" ");
 }
+function atrDraw() {
+  if (!MA || !MD) return;
+  const k = parseFloat(MATR);
+  if (!k) { MA.setData([]); MB.setData([]); return; }
+  const cs = MD.candles, st = supertrend(cs, k), g = [], r = [];
+  for (let i = 0; i < cs.length; i++) {
+    const t = cs[i].time, v = st[i];
+    if (v == null) { g.push({time: t}); r.push({time: t}); }
+    else if (cs[i].close >= v) { g.push({time: t, value: v}); r.push({time: t}); }
+    else { g.push({time: t}); r.push({time: t, value: v}); }
+  }
+  MA.setData(g); MB.setData(r);
+}
+function atrTick() {
+  if (!MA || !MD) return;
+  const k = parseFloat(MATR); if (!k) return;
+  const cs = MD.candles, st = supertrend(cs, k), i = cs.length - 1, t = cs[i].time, v = st[i];
+  if (v == null) return;
+  if (cs[i].close >= v) { MA.update({time: t, value: v}); MB.update({time: t}); }
+  else { MA.update({time: t}); MB.update({time: t, value: v}); }
+}
+$("matr").innerHTML = ATR_MULTS.map(([k, l]) => `<option value="${k}"${k === MATR ? " selected" : ""}>${l}</option>`).join("");
+$("matr").onchange = e => { MATR = e.target.value; atrDraw(); };
 $("mtfs").onclick = e => { if (e.target.dataset.tf) { MTF = e.target.dataset.tf; mload(); } };
 $("mlay").onclick = e => { const k = e.target.dataset.l; if (k) { LAY[k] = !LAY[k]; mbar(); mlayers(); if (k === "trades") tload(); } };
 async function mload() {
@@ -614,10 +679,12 @@ async function mload() {
   MD = d;
   if (!MC) {
     MC = LightweightCharts.createChart($("mc"), {layout: {background: {color: "#fff"}, textColor: "#6b7487", fontFamily: "Inter", fontSize: 11}, grid: {vertLines: {color: "#f1f3f6"}, horzLines: {color: "#f1f3f6"}},
-      timeScale: {timeVisible: true, borderColor: "#e1e5ec", rightOffset: 6}, rightPriceScale: {borderColor: "#e1e5ec"}, crosshair: {mode: 0},
+      timeScale: {timeVisible: true, secondsVisible: false, tickMarkFormatter: istTick, borderColor: "#e1e5ec", rightOffset: 6}, rightPriceScale: {borderColor: "#e1e5ec"}, crosshair: {mode: 0},
       localization: {timeFormatter: t => new Date(t * 1000).toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"})}});
     MS = MC.addCandlestickSeries({upColor: "#22a05a", downColor: "#dc3f54", borderVisible: false, wickUpColor: "#22a05a", wickDownColor: "#dc3f54"});
     MV = MC.addLineSeries({color: "#2563eb", lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false});
+    MA = MC.addLineSeries({color: ST_UP, lineWidth: 2, lineStyle: 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
+    MB = MC.addLineSeries({color: ST_DN, lineWidth: 2, lineStyle: 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
     new ResizeObserver(() => MC.applyOptions({width: $("mc").clientWidth, height: $("mc").clientHeight})).observe($("mc"));
     requestAnimationFrame(mover);
   }
@@ -625,7 +692,7 @@ async function mload() {
   MS.setData(d.candles.map(({volume, ...c}) => c));
   MS.priceScale().applyOptions({autoScale: true}); MC.priceScale("right").applyOptions({autoScale: true});
   const n = d.candles.length; MC.timeScale().setVisibleLogicalRange({from: Math.max(0, n - ({"1m": 220, "5m": 150, "15m": 130, "60m": 120, "1d": 200}[MTF])), to: n + 6});
-  mprice(d.ltp, d.prev); mlayers(); mlevels(); tload(); rload();
+  mprice(d.ltp, d.prev); mlayers(); mlevels(); atrDraw(); tload(); rload();
 }
 function mprice(l, p) { if (l == null) return; const c = p ? (l / p - 1) * 100 : null; $("mprice").innerHTML = `${rs(l)} <span class="${cls(c)}">${pc(c)}</span>`; }
 window.addEventListener("rt", e => { const k = e.detail[MSYM]; if (k && MSYM && $("modal").style.display === "flex") mlive({ltp: k.ltp}); });
@@ -638,7 +705,7 @@ async function mlive(given) {
     if (MTF === "1d") { if (day(now) !== day(last.time)) return; b = last.time; }      // today's daily candle only
     else { const sec = {"1m": 60, "5m": 300, "15m": 900, "60m": 3600}[MTF], off = 13500 % sec; b = Math.floor((now - off) / sec) * sec + off; }
     if (b > last.time) MD.candles.push({time: b, open: q.ltp, high: q.ltp, low: q.ltp, close: q.ltp}); else { last.high = Math.max(last.high, q.ltp); last.low = Math.min(last.low, q.ltp); last.close = q.ltp; }
-    const c = MD.candles.at(-1); MS.update({time: c.time, open: c.open, high: c.high, low: c.low, close: c.close}); mprice(q.ltp, MD.prev); } catch (e) {}
+    const c = MD.candles.at(-1); MS.update({time: c.time, open: c.open, high: c.high, low: c.low, close: c.close}); atrTick(); mprice(q.ltp, MD.prev); } catch (e) {}
 }
 let PL = [];
 function mlayers() {
