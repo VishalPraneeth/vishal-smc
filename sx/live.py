@@ -126,10 +126,10 @@ def run(log=print):
                 S["day"] = json.loads(p.read_text()) if p.exists() else {"snaps": []}
                 last["day"] = today
             live = M.is_open()
-            if time.time() - last["idx"] >= (15 if live else 300):
+            if time.time() - last["idx"] >= (30 if live else 300):
                 S["indices"] = all_indices() or S["indices"]
                 last["idx"] = time.time()
-            if time.time() - last["watch"] >= (15 if live else 300):
+            if time.time() - last["watch"] >= (30 if live else 300):
                 S["stocks"] = watch("NIFTY 500") or S["stocks"]
                 last["watch"] = time.time()
             if time.time() - last["members"] >= 3600:
@@ -153,5 +153,6 @@ def run(log=print):
             record()
             S["time"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         except Exception as e:
-            log(f"live: {e}")
+            if "cooling down" not in str(e):
+                log(f"live: {e}")
         time.sleep(5 if M.is_open() else 30)

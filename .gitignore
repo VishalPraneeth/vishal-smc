@@ -3,3 +3,4 @@ __pycache__/
 data/
 *.pyc
 .DS_Store
+node_modules/

@@ -1,6 +1,7 @@
 """NSE clock in IST (hours, holidays) and plain HTTP helpers shared by the app."""
 import json
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -15,11 +16,25 @@ DATA = Path(__file__).resolve().parent.parent / "data"
 DATA.mkdir(exist_ok=True)
 HOLI = DATA / "holidays.json"
 
+# NSE's Akamai edge blocks a client IP after too many requests (403, or a redirect to
+# www.nseindia.in that always denies). Retrying keeps the block alive, so stop asking for
+# a while. The rest of the app keeps running on Yahoo and the files in data/.
+BLOCK_UNTIL = 0.0
+BLOCK_SECS = 900
+
 
 def get(url, timeout=20):
+    global BLOCK_UNTIL
+    if "://www.nseindia.com" in url and time.time() < BLOCK_UNTIL:
+        raise RuntimeError(f"NSE blocked; cooling down for {int(BLOCK_UNTIL - time.time())}s")
     req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        if "://www.nseindia.com" in url and e.code in (403, 429):
+            BLOCK_UNTIL = time.time() + BLOCK_SECS
+        raise
 
 
 def get_json(url, timeout=20):

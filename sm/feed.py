@@ -59,13 +59,31 @@ STATE = {"stocks": {}, "indices": {}, "meta": {}, "daily": {}, "daily_idx": {}, 
 GOT, LOCK = {}, threading.Lock()
 
 
+FNO = M.DATA / "fno_meta.json"
+
+
 def fno_list():
-    q = urllib.parse.quote("SECURITIES IN F&O")
-    rows = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol={q}")["data"]["data"]
-    return {r["symbol"]: {"name": (r.get("companyName") or r["symbol"]).title(), "open": r.get("open"), "high": r.get("dayHigh"),
-                          "low": r.get("dayLow"), "prev": r.get("previousClose"), "ltp": r.get("lastPrice"),
-                          "value_cr": round((r.get("totalTradedValue") or 0) / 1e7, 1), "ffmc": r.get("ffmc") or 0}
-            for r in rows if r.get("series") == "EQ"}
+    """NSE's F&O list. Cached to data/ so a restart during an NSE block still has a universe."""
+    try:
+        q = urllib.parse.quote("SECURITIES IN F&O")
+        rows = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol={q}")["data"]["data"]
+        meta = {r["symbol"]: {"name": (r.get("companyName") or r["symbol"]).title(), "open": r.get("open"), "high": r.get("dayHigh"),
+                              "low": r.get("dayLow"), "prev": r.get("previousClose"), "ltp": r.get("lastPrice"),
+                              "value_cr": round((r.get("totalTradedValue") or 0) / 1e7, 1), "ffmc": r.get("ffmc") or 0}
+                for r in rows if r.get("series") == "EQ"}
+        FNO.write_text(json.dumps(meta))
+        return meta
+    except Exception:
+        if FNO.exists():
+            return json.loads(FNO.read_text())
+        # last resort: the Nifty 500 already classified on this machine
+        cls = M.DATA / "classification.json"
+        if cls.exists():
+            d = json.loads(cls.read_text())
+            return {s: {"name": (v.get("name") or s).title(), "open": None, "high": None, "low": None,
+                        "prev": None, "value_cr": None, "ffmc": v.get("ffmc") or 0}
+                    for s, v in d.items()}
+        raise
 
 
 def industries():
@@ -289,7 +307,14 @@ def run(log=print):
         try:
             today = M.now_ist().date()
             if last["day"] != today:
-                STATE["industry"], STATE["meta"] = industries(), fno_list()
+                try:
+                    STATE["industry"] = industries()
+                except Exception as e:
+                    log(f"industries: {e}")
+                try:
+                    STATE["meta"] = fno_list() or STATE["meta"]
+                except Exception as e:
+                    log(f"NSE list: {e}")
                 last.update(day=today, nse=time.time())
                 log(f"{len(STATE['meta'])} F&O stocks; loading daily levels")
                 STATE["daily_idx"] = {}
@@ -301,7 +326,7 @@ def run(log=print):
                 cycle(True, True)                 # show prices before the slow daily levels arrive
                 STATE["daily"] = load_daily(list(STATE["meta"]), log)
             live = M.is_open()
-            if time.time() - last["nse"] >= (60 if live else 1800):
+            if time.time() - last["nse"] >= (300 if live else 1800):
                 try:
                     STATE["meta"] = fno_list() or STATE["meta"]
                 except Exception as e:
@@ -318,5 +343,6 @@ def run(log=print):
             elif live and not slow:
                 cycle(False, False)
         except Exception as e:
-            log(f"feed: {e}")
+            if "cooling down" not in str(e):
+                log(f"feed: {e}")
         time.sleep(4 if M.is_open() else 60)
