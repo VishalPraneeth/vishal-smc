@@ -1,0 +1,12 @@
+{
+  "name": "market-lab-web",
+  "private": true,
+  "description": "Tailwind CSS build for the Market Lab web UI",
+  "scripts": {
+    "build:css": "tailwindcss -i ./web/src/tw.css -o ./web/tw.css --minify",
+    "watch:css": "tailwindcss -i ./web/src/tw.css -o ./web/tw.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  }
+}

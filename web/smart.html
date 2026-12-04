@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<link rel="stylesheet" href="/tw.css">
 <style>
 :root{--bg:#edf0f3;--card:#fff;--ink:#141a26;--muted:#6b7385;--line:#d9dee6;--up:#2f9e5f;--upbg:#e7f5ec;--upmid:#9fd8b5;--down:#d6455d;--downbg:#fbe9ec;--downmid:#f0a9b5;--blue:#3b5bdb;--gold:#b7791f}
 *{box-sizing:border-box}
@@ -167,6 +168,10 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
     <div id="chips"></div>
     <div id="tiles"><div class="half" id="hbull"></div><div class="half" id="hbear"></div></div>
   </div>
+  <div id="mlist">
+    <div class="ml-head"><span>ALL F&amp;O STOCKS · STRONGEST FIRST</span><span id="mlcount"></span></div>
+    <div id="mlbody"></div>
+  </div>
   <div class="note">Lines: every F&amp;O stock's move since the open (green above, red below), indices dashed. Waterfall: every stock now, strongest at the top; the 20 strongest and 20 weakest connect to their tiles. Hover a line, a bar, a bead or a tile to follow one stock; hover a sector to see its stocks. Click to open its chart. Displacement = move since the open ÷ a normal day's range. Prices 2-3 s behind NSE (indices every 4 s, stocks every 12 s; Sensex 15 min late). A technical screen, not advice.</div>
 </main>
 <div id="tip"></div>
@@ -279,6 +284,29 @@ function chips() {
   document.querySelectorAll(".chip").forEach(c => {
     c.onmouseenter = () => setH({type: "sector", key: c.dataset.sec});
     c.onmouseleave = () => setH(null);
+  });
+}
+
+// ---------- phones: the canvas stage needs ~900px, so it is replaced by a plain list ----------
+const mlDisp = s => (s.disp > 0 ? "+" : "") + s.disp.toFixed(2);
+function mobileList() {
+  const el = $("mlbody"); if (!el || !D || !D.stocks || !D.stocks.length) return;
+  const rows = [...D.stocks].sort((a, b) => b.disp - a.disp);
+  $("mlcount").textContent = rows.length + " stocks";
+  el.innerHTML = rows.map(s => `<div class="ml-row ${s.side}" data-s="${esc(s.sym)}">
+    <span class="ml-sym">${esc(s.sym)}<br><span class="ml-sec">${esc(s.sector || "")}</span></span>
+    <span class="ml-pct">${pc(s.pct)}</span>
+    <span class="ml-disp">${mlDisp(s)}</span></div>`).join("");
+  el.querySelectorAll(".ml-row").forEach(r => r.onclick = () => openChart(r.dataset.s));
+}
+function mobilePatch() {
+  const el = $("mlbody"); if (!el || !el.firstChild || !BY) return;
+  el.querySelectorAll(".ml-row").forEach(r => {
+    const s = BY[r.dataset.s]; if (!s) return;
+    r.className = "ml-row " + s.side;
+    const p = r.querySelector(".ml-pct"), d = r.querySelector(".ml-disp");
+    if (p) p.textContent = pc(s.pct);
+    if (d) d.textContent = mlDisp(s);
   });
 }
 
@@ -488,7 +516,7 @@ function render() {
   if (!D || !D.stocks || !D.stocks.length) return;
   G = geometry(); BY = Object.fromEntries(D.stocks.map(s => [s.sym, s]));
   $("nb").textContent = D.bull.length; $("nr").textContent = D.bear.length;
-  cards(); tiles(); chips(); flash();
+  cards(); tiles(); chips(); mobileList(); flash();
   animate();
   PREV = Object.fromEntries(D.stocks.map(x => [x.sym, [x.from_open, x.disp]]));
   if (H && H.type === "stock") setH({...H});
@@ -572,7 +600,7 @@ function fastRender() {
   const sig = D.bull.slice(0, 20).join() + "|" + D.bear.slice(0, 20).join();
   if (sig !== SIG) { SIG = sig; render(); return; }
   $("nb").textContent = D.bull.length; $("nr").textContent = D.bear.length;
-  cards(); chips();
+  cards(); chips(); mobilePatch();
   document.querySelectorAll(".tile[data-s]").forEach(t => {
     const s = BY[t.dataset.s]; if (!s) return;
     t.dataset.v = s.ltp;

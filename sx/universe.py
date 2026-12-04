@@ -84,7 +84,10 @@ def build_classification(log=print):
     for i, s in enumerate(todo):
         try:
             cls[s] = quote(s)
-        except Exception:
+        except Exception as e:
+            if "cooling down" in str(e) or "403" in str(e) or "429" in str(e):
+                log("classification: NSE unavailable, keeping the cached file")
+                break
             time.sleep(2)
             continue
         if i % 25 == 0:

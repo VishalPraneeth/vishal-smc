@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<link rel="stylesheet" href="/tw.css">
 <style>
 :root{--bg:#eef1f5;--card:#fff;--ink:#121826;--ink2:#2b3445;--muted:#6b7487;--line:#e1e5ec;--up:#22a05a;--up2:#4cc27e;--upbg:#e8f6ee;--down:#dc3f54;--down2:#ef8696;--downbg:#fdecef;--blue:#2563eb;--gold:#c27c0e}
 *{box-sizing:border-box}
@@ -278,11 +279,11 @@ function hValues() {
 function horizon(fresh) {
   const v = $("view");
   if (fresh || !$("hsvg")) {
-    v.innerHTML = `<div class="vt"><b>Sector horizon · ${RL[ST.range]}</b><div>Higher = stronger · above the glowing NIFTY line = beating the market · click a sector to open it</div></div>
-      ${ST.range === "today" ? `<div class="replay"><button id="play">▶ Replay today</button><span class="muted" id="at">Now · live</span><input type="range" id="slider" min="0" max="375" value="375"></div>` : ""}
+    v.innerHTML = `<div class="vt"><b>Sector horizon · ${RL[ST.range]}</b><div>Higher = stronger · above the glowing NIFTY line = beating the market · click a sector to open it${DATA.delayed ? ' · <span class="badge" style="background:#fdf0dc;color:#b45309">NSE unreachable · Yahoo delayed</span>' : ""}</div></div>
+      ${ST.range === "today" && DATA.snaps.length ? `<div class="replay"><button id="play">▶ Replay today</button><span class="muted" id="at">Now · live</span><input type="range" id="slider" min="0" max="375" value="375"></div>` : ""}
       <svg id="hsvg" class="fade-in" width="100%" height="100%"></svg>
       <div class="legend"><i style="background:var(--up)"></i>Up <i style="background:var(--down)"></i>Down &nbsp; Bigger bubble = bigger sector &nbsp; Light trail = where it was 30 minutes ago &nbsp; <span class="badge">RUNNING</span> = 1%+ ahead of NIFTY ${ST.range === "today" ? "today" : RL[ST.range]}</div>`;
-    if (ST.range === "today") { $("slider").oninput = slide; $("play").onclick = play; }
+    if (ST.range === "today" && DATA.snaps.length) { $("slider").oninput = slide; $("play").onclick = play; }
   }
   drawHorizon(); hSide(); hBottom();
 }
@@ -500,6 +501,7 @@ function sSide() {
       <div style="margin-top:4px"><span class="muted">${esc(d.index)}</span> <b class="mono" data-k="ixl" data-v="${ix.last}">${Number(ix.last || 0).toLocaleString("en-IN", {minimumFractionDigits: 2})}</b> <b class="${cls(ix.pct)}">${pc(ix.pct)}</b> <span class="muted">today${ix.live ? " · live" : ""}</span></div>
       <div class="box3"><div>WEEK<b class="${cls(ix.w1)}">${pc(ix.w1)}</b>NIFTY ${pc(nf.w1)}</div><div>1 MONTH<b class="${cls(ix.m1)}">${pc(ix.m1)}</b>NIFTY ${pc(nf.m1)}</div><div>3 MONTHS<b class="${cls(ix.m3)}">${pc(ix.m3)}</b>NIFTY ${pc(nf.m3)}</div></div></div>
     <h3>Index vs the stocks here <small>Today</small></h3><div class="box2"><div>${esc(d.index)} index<b class="${cls(ix.pct)}">${pc(ix.pct)}</b></div><div>The ${d.n} stocks here, middle stock<b class="${cls(d.middle)}">${pc(d.middle)}</b></div></div>
+    <h3>Constituents · today <small>size = market value · colour = move</small></h3><div id="sconst"></div>
     ${d.others.length ? `<div class="muted" style="font-size:12px;margin:8px 0 4px">The index also holds ${d.others.length} stocks this map shows under other sectors:</div>` + d.others.map(o => `<div class="kv" style="cursor:pointer" onclick="go('stock','${esc(o.sym)}')"><span><b>${esc(o.sym)}</b><div class="muted" style="font-size:10.5px">${esc(o.sector)}</div></span><span class="mono">${rs(o.ltp)} <b class="${cls(o.pct)}">${pc(o.pct)}</b></span></div>`).join("") : ""}
     <h3>Rank among 20 sectors <small>1 month · last 10 weeks</small></h3>${spark || '<div class="muted">Builds once the price history has loaded.</div>'}
     <h3>Inside the sector <small>${ins.n} stocks</small></h3>${bar("Above their 50-day average", ins.above50, ins.n, `A week ago: ${ins.above50_wk} of ${ins.n}`)}${bar("Rose this week", ins.rose_week, ins.n)}${bar("Within 5% of a 52-week high", ins.near_high, ins.n)}${bar("Trading 1.5× their normal volume today", ins.busy, ins.n)}
@@ -507,6 +509,48 @@ function sSide() {
     <h3>Moved most this week</h3>${d.movers.map(m => `<div class="kv" style="cursor:pointer" onclick="go('stock','${esc(m.sym)}')"><span><b>${esc(m.sym)}</b></span><span class="mono ${cls(m.w1)}">${pc(m.w1)}</span></div>`).join("")}
     <h3>Slowed lately</h3>${d.laggards.map(m => `<div class="kv" style="cursor:pointer" onclick="go('stock','${esc(m.sym)}')"><span><b>${esc(m.sym)}</b></span><span class="mono ${cls(m.w1)}">${pc(m.w1)}</span></div>`).join("")}
     <div class="muted" style="font-size:11px;margin-top:12px">Screener output · not investment advice</div>`;
+  const cons = [...new Map(d.groups.flatMap(g => g.stocks).map(s => [s.sym, s])).values()];
+  renderHeat($("sconst"), cons, ix.live);
+}
+function renderHeat(box, stocks, live) {
+  if (!box) return;
+  const items = stocks.filter(s => s.pct != null).map(s => ({s, v: Math.max(1, s.mcap || 0)})).sort((a, b) => b.v - a.v);
+  if (!items.length) { box.innerHTML = '<div class="muted" style="font-size:12px">No constituent prices yet.</div>'; return; }
+  const W = 332, H = Math.max(150, Math.min(270, 82 + items.length * 4.6));
+  const total = items.reduce((a, it) => a + it.v, 0), scale = W * H / total;
+  items.forEach(it => it.a = it.v * scale);
+  const rects = [];
+  (function split(arr, x, y, w, h) {
+    if (!arr.length) return;
+    if (arr.length === 1) { rects.push({...arr[0], x, y, w, h}); return; }
+    const sum = arr.reduce((a, it) => a + it.a, 0);
+    let acc = 0, i = 0;
+    while (i < arr.length - 1 && acc + arr[i].a <= sum / 2) { acc += arr[i].a; i++; }
+    if (!i) { acc = arr[0].a; i = 1; }
+    const A = arr.slice(0, i), B = arr.slice(i), ra = acc / sum;
+    if (w >= h) { split(A, x, y, w * ra, h); split(B, x + w * ra, y, w * (1 - ra), h); }
+    else { split(A, x, y, w, h * ra); split(B, x, y + h * ra, w, h * (1 - ra)); }
+  })(items, 0, 0, W, H);
+  const fill = v => { const a = Math.min(1, Math.abs(v) / 3); return v >= 0 ? `hsl(146 ${34 + 40 * a}% ${94 - 40 * a}%)` : `hsl(352 ${40 + 40 * a}% ${95 - 42 * a}%)`; };
+  const ink = v => Math.abs(v) > 1.7 ? "#fff" : "#1a2330";
+  let tiles = "";
+  rects.forEach(r => {
+    const s = r.s, w = r.w - 2, h = r.h - 2, c = fill(s.pct);
+    const big = w > 72 && h > 34, mid = w > 40 && h > 22;
+    tiles += `<g class="heat" data-sym="${esc(s.sym)}" style="cursor:pointer"><rect x="${r.x + 1}" y="${r.y + 1}" width="${Math.max(1, w)}" height="${Math.max(1, h)}" rx="3" fill="${c}" stroke="#fff" stroke-width="1"/>
+      ${big ? `<text x="${r.x + 6}" y="${r.y + 15}" font-size="11" font-weight="800" fill="${ink(s.pct)}">${esc(s.sym)}</text><text x="${r.x + 6}" y="${r.y + 27}" font-size="10.5" font-weight="700" fill="${ink(s.pct)}">${pc(s.pct)}</text>`
+        : mid ? `<text x="${r.x + 4}" y="${r.y + 13}" font-size="9.5" font-weight="800" fill="${ink(s.pct)}">${esc(s.sym.length > 8 ? s.sym.slice(0, 8) : s.sym)}</text><text x="${r.x + 4}" y="${r.y + 23}" font-size="9" font-weight="700" fill="${ink(s.pct)}">${pc(s.pct)}</text>` : ""}</g>`;
+  });
+  const up = items.filter(it => it.s.pct > 0).length, down = items.filter(it => it.s.pct < 0).length, flat = items.length - up - down;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;border-radius:8px;overflow:hidden">${tiles}</svg>
+    <div style="display:flex;justify-content:space-between;gap:6px;font-size:10.5px;color:var(--muted);margin-top:4px"><span><b class="up">${up}</b> up · <b class="down">${down}</b> down${flat ? ` · ${flat} flat` : ""} · ${items.length} shown</span><span>${live ? "click a tile to open" : "Yahoo delayed · click to open"}</span></div>`;
+  const by = Object.fromEntries(items.map(it => [it.s.sym, it.s]));
+  box.querySelectorAll(".heat").forEach(el => {
+    const s = by[el.dataset.sym];
+    el.onclick = () => go("stock", s.sym);
+    el.onmousemove = e => showTip(`<b>${esc(s.sym)}</b> <span class="muted">${esc(s.basic || s.group)}</span><table><tr><td>Price</td><td>${rs(s.ltp)}</td></tr><tr><td>Today</td><td class="${cls(s.pct)}">${pc(s.pct)}</td></tr><tr><td>Week</td><td class="${cls(s.w1)}">${pc(s.w1)}</td></tr><tr><td>Month</td><td class="${cls(s.m1)}">${pc(s.m1)}</td></tr><tr><td>Shares traded</td><td>${s.vol_ratio != null ? s.vol_ratio.toFixed(2) + "× normal" : "–"}</td></tr><tr><td>50-day average</td><td>${s.above50 == null ? "–" : s.above50 ? "above" : "below"}</td></tr></table><div class="muted" style="margin-top:4px">Click to open</div>`, e);
+    el.onmouseleave = hideTip;
+  });
 }
 
 // ================= STOCK =================

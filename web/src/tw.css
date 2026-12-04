@@ -1,0 +1,152 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------------------
+   Responsive layer (phone-first fixes)
+   These rules ship in web/tw.css and are injected into every shadow root by
+   index.html, so they also apply when the parts are mounted on the main page.
+   --------------------------------------------------------------------------- */
+
+/* the chart modals: a real full-screen chart on a phone */
+@media (max-width: 820px) {
+  #modal {
+    padding: 0 !important;
+    align-items: stretch !important;
+  }
+  #modal .box {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+    border-left-width: 0 !important;
+    padding: 10px 10px 16px !important;
+  }
+  #modal .mh {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: #fff;
+    padding: 2px 0 6px;
+  }
+  #modal .mh h2 { font-size: 20px !important; }
+  #mx {
+    min-width: 40px;
+    min-height: 40px;
+    font-size: 17px !important;
+  }
+  .mg {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px !important;
+  }
+  #mcw {
+    height: 44vh !important;
+    min-height: 250px;
+  }
+  /* the toolbar wraps instead of overflowing */
+  #modal .tctl { margin-left: 0; flex-wrap: wrap; }
+  #modal .tctl select { max-width: 100%; }
+  /* info panel reads as a normal block below the chart */
+  .lv { min-width: 0; }
+  .evs span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* Smart Money: the canvas stage cannot shrink below ~900px, so phones get a list */
+@media (max-width: 820px) {
+  #stage { display: none !important; }
+  #mlist { display: block !important; }
+  header { flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px 4px; }
+  header .sub { display: none; }
+  header .sp { display: none; }
+  main { padding: 4px 12px 24px; }
+  .cards { grid-template-columns: 1fr !important; }
+  .icard { height: 82px; }
+  .icard .lab b { font-size: 15px; }
+  .note { font-size: 10px; }
+  /* the long desktop explainer is redundant next to the list */
+  #mlist + .note { display: none; }
+}
+#mlist:has(#mlbody:empty) { display: none !important; }
+
+/* the phone list itself */
+#mlist {
+  display: none;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+#mlist .ml-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 10px;
+  letter-spacing: .6px;
+  color: var(--muted);
+  font-weight: 700;
+}
+#mlist .ml-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 10px;
+  border-bottom: 1px solid #f1f3f6;
+  font-size: 12px;
+  cursor: pointer;
+}
+#mlist .ml-row:last-child { border-bottom: 0; }
+#mlist .ml-row:active { background: #eef3fb; }
+#mlist .ml-sym { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mlist .ml-sec { font-size: 9.5px; color: var(--muted); font-weight: 500; }
+#mlist .ml-pct { font-family: var(--mono, "JetBrains Mono", monospace); font-weight: 700; }
+#mlist .ml-disp { font-family: var(--mono, "JetBrains Mono", monospace); font-size: 10px; color: var(--muted); text-align: right; min-width: 54px; }
+#mlist .ml-row.bull .ml-pct { color: var(--up); }
+#mlist .ml-row.bear .ml-pct { color: var(--down); }
+
+/* Sector Map on a phone */
+@media (max-width: 820px) {
+  header { flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 12px 4px; }
+  header .sub { display: none; }
+  header .sp { display: none; }
+  .seg { order: 3; }
+  .search { order: 4; flex: 1 1 100%; }
+  .search input { width: 100%; }
+  .crumbs { padding: 2px 12px 8px; }
+  .wrap { grid-template-columns: 1fr !important; padding: 0 12px 20px; gap: 10px; }
+  #view { height: 56vh !important; min-height: 340px; }
+  #bottom { height: 132px; }
+  .side { max-height: none; padding: 12px; }
+  /* the replay slider would cover the view title on a narrow screen */
+  .replay input, .replay #at { display: none; }
+  .replay { right: 8px; top: 8px; padding: 4px 6px; gap: 6px; }
+  .vt { max-width: calc(100% - 128px); }
+  .vt b { font-size: 13px; }
+  .legend { display: none; }
+}
+
+/* Swing Lab on a phone */
+@media (max-width: 820px) {
+  main { padding: 10px 12px 24px; }
+  h1 { font-size: 26px; }
+  .card { padding: 10px 11px; border-radius: 8px; }
+  .prof { grid-template-columns: 1fr !important; }
+  .find { grid-template-columns: 1fr !important; }
+  .list { max-height: 360px; }
+  .tw { -webkit-overflow-scrolling: touch; }
+  .cmp, .lb { font-size: 11px; }
+  .cmp td, .cmp th, .lb td, .lb th { padding-left: 5px; padding-right: 5px; }
+  .verdict { padding: 9px 11px; font-size: 12.5px; }
+}
+
+/* small phones */
+@media (max-width: 380px) {
+  .icard { height: 78px; }
+  #mlist .ml-disp { display: none; }
+  #mlist .ml-row { grid-template-columns: minmax(0, 1fr) auto; }
+}

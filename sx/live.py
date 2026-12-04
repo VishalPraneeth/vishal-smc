@@ -127,10 +127,18 @@ def run(log=print):
                 last["day"] = today
             live = M.is_open()
             if time.time() - last["idx"] >= (30 if live else 300):
-                S["indices"] = all_indices() or S["indices"]
+                try:
+                    S["indices"] = all_indices() or S["indices"]
+                except Exception as e:
+                    if "cooling down" not in str(e):
+                        log(f"live indices: {e}")
                 last["idx"] = time.time()
             if time.time() - last["watch"] >= (30 if live else 300):
-                S["stocks"] = watch("NIFTY 500") or S["stocks"]
+                try:
+                    S["stocks"] = watch("NIFTY 500") or S["stocks"]
+                except Exception as e:
+                    if "cooling down" not in str(e):
+                        log(f"live watch: {e}")
                 last["watch"] = time.time()
             if time.time() - last["members"] >= 3600:
                 mem = {}

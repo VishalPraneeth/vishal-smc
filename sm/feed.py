@@ -60,6 +60,23 @@ GOT, LOCK = {}, threading.Lock()
 
 
 FNO = M.DATA / "fno_meta.json"
+FNO_CSV = "https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv"
+FNO_NOT = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYFPI", "NIFTYNXT50",
+           "SENSEX", "BANKEX", "SENSEX50", "SYMBOL"}
+
+
+def fno_symbols():
+    """The F&O stock symbols from NSE's market-lot CSV on the archive host (not the blocked API)."""
+    b = M.get(FNO_CSV, 20).decode("utf-8-sig", "replace")
+    rd = csv.reader(io.StringIO(b))
+    hdr = [h.strip() for h in next(rd)]
+    i = hdr.index("SYMBOL")
+    out = []
+    for row in rd:
+        s = row[i].strip().upper() if len(row) > i else ""
+        if s and s not in FNO_NOT and s not in out:
+            out.append(s)
+    return out
 
 
 def fno_list():
@@ -76,14 +93,18 @@ def fno_list():
     except Exception:
         if FNO.exists():
             return json.loads(FNO.read_text())
-        # last resort: the Nifty 500 already classified on this machine
         cls = M.DATA / "classification.json"
-        if cls.exists():
-            d = json.loads(cls.read_text())
-            return {s: {"name": (v.get("name") or s).title(), "open": None, "high": None, "low": None,
-                        "prev": None, "value_cr": None, "ffmc": v.get("ffmc") or 0}
-                    for s, v in d.items()}
-        raise
+        d = json.loads(cls.read_text()) if cls.exists() else {}
+        try:
+            syms = fno_symbols()            # ~218 stocks, the real derivatives universe
+        except Exception:
+            syms = list(d)                  # very last resort: the whole Nifty 500
+        meta = {s: {"name": ((d.get(s) or {}).get("name") or s).title(), "open": None, "high": None,
+                    "low": None, "prev": None, "value_cr": None, "ffmc": (d.get(s) or {}).get("ffmc") or 0}
+                for s in syms}
+        if meta:
+            FNO.write_text(json.dumps(meta))
+        return meta
 
 
 def industries():

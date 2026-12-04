@@ -55,7 +55,7 @@ To refresh the history and re-run the backtest, run `install.bat` (Windows) or `
 - **Smart Money:** every F&O stock's move since the open, the waterfall of strongest and weakest stocks, sector chips,
   live tiles, and smart-money structure (break of structure, order blocks, fair-value gaps, liquidity sweeps).
 - **Sector Map:** which sectors are beating Nifty today, this week and this month; drill into a sector and its stocks.
-- **Charts:** 1-minute to daily candles with the smart-money layers. Stock charts open on the daily view and show
+- **Charts:** 1-minute to daily candles with the smart-money layers. Stock charts open on the 5-minute view and show
   the swing rules' past signals with their stop and target boxes (you can switch this layer off).
 - **Research note under every stock chart:** what the company does in plain words, results for the last quarters
   (from NSE filings), valuation against its sector, peers, which parts of the economy move it, and a strengths /
@@ -87,6 +87,18 @@ backtest. It takes 10-20 minutes the first time.
 
 Then open **http://localhost:8810** (it opens by itself). Keep the window running while you use it.
 Refresh the data and backtest any time with `.venv/bin/python -m lab.setup` (Windows: `.venv\Scripts\python -m lab.setup`).
+
+## Web styles (Tailwind)
+The pages share one compiled stylesheet, `web/tw.css`, built from `web/src/tw.css` with Tailwind CSS.
+Preflight is off, so the existing design system is untouched; utilities are used for new markup and the
+phone layout lives in the media queries at the bottom of `web/src/tw.css`. The compiled file is committed,
+so this is only needed when you add or change classes:
+```bash
+npm install
+npm run build:css
+```
+`web/index.html` injects that stylesheet into every shadow root (a normal `<link>` in the main document
+cannot reach inside a shadow root).
 
 ## Data sources
 NSE's public website (index members, quotes, company filings), Yahoo Finance (price history), Google News RSS

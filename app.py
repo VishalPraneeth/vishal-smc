@@ -72,10 +72,32 @@ def ret(series, n):
     return float(series.iloc[-1] / series.iloc[-1 - n] - 1) * 100
 
 
+def day_pct(df):
+    """Today's move from a daily series, only if its last bar is today (Yahoo adds today's partial bar)."""
+    if df is None:
+        return None
+    c = df["close"].dropna()
+    if len(c) < 2 or c.index[-1].date() != M.now_ist().date():
+        return None
+    return float(c.iloc[-1] / c.iloc[-2] - 1) * 100
+
+
+def yahoo_day(sec):
+    """Today's sector move from Yahoo when NSE's live index quotes are blocked."""
+    v = day_pct(U.U["hist"].get("IDX:" + sec["index"]))
+    if v is not None:
+        return v
+    vals = [day_pct(U.U["hist"].get(s)) for s in sec_members(sec)]
+    vals = [v for v in vals if v is not None]
+    return float(np.median(vals)) if vals else None
+
+
 def sector_move(sec, rng):
     ix = L.index_value(sec["index"])
     if rng == "today":
-        return ix.get("pct")
+        if ix.get("pct") is not None:
+            return ix.get("pct")
+        return yahoo_day(sec)
     if rng in ("w1", "m1") and ix.get(rng) is not None:
         return ix.get(rng)
     s = all_series().get(sec["name"])
@@ -85,7 +107,9 @@ def sector_move(sec, rng):
 def nifty_move(rng):
     ix = L.index_value("NIFTY 50")
     if rng == "today":
-        return ix.get("pct")
+        if ix.get("pct") is not None:
+            return ix.get("pct")
+        return day_pct(U.U["hist"].get("IDX:NIFTY 50"))
     if rng in ("w1", "m1") and ix.get(rng) is not None:
         return ix[rng]
     return ret(nifty_hist(), {"w1": 5, "m1": 21, "m3": 63}[rng])
@@ -210,19 +234,38 @@ def horizon(rng):
         c = n.iloc[-60:]
         dates = [str(d.date()) for d in c.index]
         chart = {"dates": dates, "a": [r2(x) for x in c], "pins": pins(mk + news, dates)}
-    return {"range": rng, "nifty": {"v": r2(nifty_move(rng)), "last": L.index_value("NIFTY 50").get("last")}, "sectors": secs, "groups": U.GROUPS,
+    nv = nifty_move(rng)
+    nlast = L.index_value("NIFTY 50").get("last")
+    if nlast is None and n is not None and len(n.dropna()):
+        nlast = r2(n.dropna().iloc[-1])
+    delayed = rng == "today" and L.index_value("NIFTY 50").get("pct") is None and nv is not None
+    return {"range": rng, "nifty": {"v": r2(nv), "last": nlast}, "sectors": secs, "groups": U.GROUPS,
             "climb": climb, "themes": themes() if rng == "today" else [], "news": news[:14], "chart": chart,
-            "snaps": [{"m": s["m"], "nifty": s["nifty"]} for s in snaps]}
+            "snaps": [{"m": s["m"], "nifty": s["nifty"]} for s in snaps], "delayed": delayed}
+
+
+def hist_last(s):
+    """Last close from the daily bars, only when that bar is today (Yahoo's partial session bar)."""
+    h = U.U["hist"].get(s)
+    if h is None:
+        return None
+    c = h["close"].dropna()
+    if not len(c) or c.index[-1].date() != M.now_ist().date():
+        return None
+    return float(c.iloc[-1])
 
 
 def stock_row(s, c=None):
     c = c or U.U["cls"].get(s, {})
     p = L.price(s)
     st = U.stats(s)
-    ltp = p.get("ltp")
+    ltp = p.get("ltp") or hist_last(s)
+    pct = p.get("pct")
+    if pct is None and ltp is not None:
+        pct = day_pct(U.U["hist"].get(s))
     vr = (p.get("volume") or 0) / st["vol60"] if st.get("vol60") else None
     return {"sym": s, "name": (c.get("name") or p.get("name") or s), "group": c.get("industry") or "Other", "basic": c.get("basic"),
-            "ltp": r2(ltp), "pct": r2(p.get("pct")), "mcap": c.get("mcap") or p.get("ffmc") or 0, "live": bool(p.get("live")),
+            "ltp": r2(ltp), "pct": r2(pct), "mcap": c.get("mcap") or p.get("ffmc") or 0, "live": bool(p.get("live")),
             "w1": r2(st.get("w1")), "m1": r2(st.get("m1")), "m3": r2(st.get("m3")),
             "above50": (ltp > st["dma50"]) if ltp and st.get("dma50") else None, "near_high": bool(ltp and st.get("high52") and ltp >= st["high52"] * .95),
             "vol_ratio": r2(vr), "high52": r2(c.get("high52") or st.get("high52")), "dma50": r2(st.get("dma50"))}
@@ -246,7 +289,13 @@ def sector_view(name, rng):
         rest = [r for g in glist[5:] for r in g["stocks"]]
         glist = glist[:5] + [{"name": "Other index members", "n": len(rest), "mid": r2(np.median([r["pct"] for r in rest])),
                               "above50": sum(r["above50"] for r in rest), "stocks": rest}]
-    ix = L.index_value(sec["index"])
+    ix = dict(L.index_value(sec["index"]))
+    if ix.get("pct") is None:
+        ix["pct"] = yahoo_day(sec)
+    if ix.get("last") is None:
+        h = U.U["hist"].get("IDX:" + sec["index"])
+        if h is not None and len(h["close"].dropna()):
+            ix["last"] = float(h["close"].dropna().iloc[-1])
     rk, vals = ranks_now("today")
     snaps = L.S["day"]["snaps"]
     first = snaps[0]["sec"] if snaps else {}
