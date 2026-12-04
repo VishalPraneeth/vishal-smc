@@ -63,6 +63,23 @@ To refresh the history and re-run the backtest, run `install.bat` (Windows) or `
 - **Swing Lab:** a backtest of 23 swing strategies on 5 years of daily data **that you run yourself**, a radar of
   stocks whose pattern is forming, and what kind of stocks the rules worked best in, on your data.
 
+## Navigation
+`web/index.html` is a small app shell around the three pages: a sidebar on desktop, a compact icon rail on
+tablets, and a top bar with bottom tabs on phones. Pages are loaded on first visit and then kept alive in the
+background, so search text, scroll position and open state survive a switch; the hidden page's polling is
+paused and resumes with one refresh when you return.
+
+| Route | Page |
+|---|---|
+| `#/smart` (default) | Smart Money |
+| `#/sectors` | Sector Map (horizon) |
+| `#/sectors/<Sector>` | one sector |
+| `#/sectors/stock/<SYMBOL>` | one stock |
+| `#/lab` | Swing Lab |
+
+Old links such as `#/sector/Bank` and `#/stock/RELIANCE` redirect to the matching new route, so bookmarks and
+shared links keep working.
+
 ## Install (once)
 You need **Python 3.10 or newer** ([python.org/downloads](https://www.python.org/downloads/); on Windows tick
 "Add Python to PATH").

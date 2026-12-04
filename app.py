@@ -472,6 +472,8 @@ class Handler(SimpleHTTPRequestHandler):
             if u.path == "/api/status":
                 return self.send_json({"ready": bool(L.S["indices"]) and bool(U.U["cls"]), "progress": U.U["progress"], "time": L.S["time"],
                                        "classified": len(U.U["cls"]), "history": len(U.U["hist"])})
+            if u.path == "/api/market":
+                return self.send_json({"open": M.is_open(), "time": M.now_ist().isoformat(timespec="seconds")})
             if u.path == "/api/horizon":
                 return self.send_json(horizon(q.get("range", "today")))
             if u.path == "/api/sector":

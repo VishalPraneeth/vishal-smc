@@ -2,22 +2,144 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vishal's SMC</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Smart Money · Vishal's SMC</title>
+<script>try{if(localStorage.getItem("smc.nav")==="1")document.documentElement.classList.add("nav-min")}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+:root{--bg:#edf0f3;--card:#fff;--ink:#121826;--ink2:#2b3445;--muted:#6b7487;--line:#e1e5ec;--blue:#2563eb;--up:#22a05a;--down:#dc3f54}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 Inter,system-ui,sans-serif}
+body{min-height:100vh;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+button{font:inherit}
+#boot{position:fixed;inset:0;z-index:200;background:var(--bg);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px}
+.host{display:none}
+#main{min-height:100vh;min-width:0}
+
+/* ---------- desktop sidebar ---------- */
+#sb{position:fixed;top:0;bottom:0;left:0;width:216px;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:80;transition:width .18s ease}
+.brand{display:flex;align-items:center;gap:10px;padding:18px 16px 14px}
+.logo{width:36px;height:36px;border-radius:10px;background:var(--ink);color:#fff;display:grid;place-items:center;font:800 15px Inter,sans-serif;letter-spacing:-.6px;flex:none}
+.brand b{display:block;font:800 15px Inter,sans-serif;letter-spacing:-.2px;line-height:1.15}
+.brand span{display:block;font-size:10.5px;color:var(--muted);margin-top:1px}
+.sbtog{display:grid;place-items:center;width:28px;height:28px;margin-left:auto;flex:none;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink2);cursor:pointer;transition:background .15s,color .15s}
+.sbtog:hover{background:#f3f6fa;color:var(--blue)}
+.sbtog svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sbtog .ico-open{display:none}
+@media(max-width:1023px){.sbtog{display:none}}
+#nav{padding:6px 10px;display:flex;flex-direction:column;gap:2px}
+#nav a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:8px;color:var(--ink2);font-weight:600;font-size:12.5px;position:relative;transition:background .15s,color .15s}
+#nav a:hover{background:#f3f6fa}
+#nav a.on{background:#e8effd;color:var(--blue)}
+#nav a.on::before{content:"";position:absolute;left:-10px;top:6px;bottom:6px;width:3px;border-radius:3px;background:var(--blue)}
+#nav svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sb-foot{margin-top:auto;padding:14px 16px 18px;border-top:1px solid var(--line)}
+.mkt{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;color:var(--ink2)}
+.pdot{width:7px;height:7px;border-radius:50%;background:#9aa3b2;flex:none}
+.pdot.on{background:var(--up);box-shadow:0 0 0 0 rgba(34,160,90,.5);animation:pulse 1.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,160,90,.55)}70%{box-shadow:0 0 0 7px rgba(34,160,90,0)}100%{box-shadow:0 0 0 0 rgba(34,160,90,0)}}
+.clock{font:600 12px "JetBrains Mono",monospace;color:var(--ink);margin-top:6px}
+.tiny{font-size:10px;color:var(--muted);margin-top:2px}
+
+/* ---------- mobile top bar + bottom tabs ---------- */
+#topbar{display:none;position:sticky;top:0;z-index:70;background:#fff;border-bottom:1px solid var(--line);align-items:center;gap:10px;padding:9px 14px}
+#topbar .logo{width:31px;height:31px;border-radius:9px;font-size:13px}
+#topbar b{display:block;font-size:13.5px;font-weight:800;letter-spacing:-.1px;line-height:1.15}
+#topbar .tiny{margin-top:0}
+#topbar .sp{flex:1}
+#topbar .pill{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:4px 9px;font-size:10.5px;font-weight:700;color:var(--ink2);background:#fff}
+#tabs{display:none;position:fixed;left:0;right:0;bottom:0;z-index:90;background:#fff;border-top:1px solid var(--line);padding:5px 6px calc(5px + env(safe-area-inset-bottom))}
+#tabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 0 3px;border-radius:8px;font-size:9.5px;font-weight:700;color:var(--muted);letter-spacing:.1px}
+#tabs a.on{color:var(--blue);background:#eef3fe}
+#tabs svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- widths ---------- */
+#main{margin-left:216px;transition:margin-left .18s ease}
+@media(min-width:1024px){
+  html.nav-min #sb{width:68px}
+  html.nav-min #main{margin-left:68px}
+  html.nav-min .btxt,html.nav-min #nav .lbl,html.nav-min #mtxt,html.nav-min .clock,html.nav-min .tiny{display:none}
+  html.nav-min .brand{flex-direction:column;gap:8px;padding:14px 0 10px}
+  html.nav-min .sbtog{margin-left:0}
+  html.nav-min .sbtog .ico-menu{display:none}
+  html.nav-min .sbtog .ico-open{display:block}
+  html.nav-min #nav a{justify-content:center;padding:11px 0}
+  html.nav-min #nav a.on::before{left:-10px}
+  html.nav-min .sb-foot{padding:12px 0;display:flex;justify-content:center}
+  html.nav-min .mkt{gap:0}
+}
+@media(min-width:768px) and (max-width:1023px){
+  #sb{width:68px}
+  .brand{padding:16px 0;justify-content:center}
+  .btxt,#nav .lbl,.sb-foot #mtxt,.sb-foot .clock,.sb-foot .tiny{display:none}
+  #nav a{justify-content:center;padding:11px 0}
+  #nav a.on::before{left:-10px}
+  .sb-foot{padding:12px 0;display:flex;justify-content:center;border-top:1px solid var(--line)}
+  .mkt{gap:0}
+  #main{margin-left:68px}
+}
+@media(max-width:767px){
+  #sb{display:none}
+  #topbar{display:flex}
+  #tabs{display:flex}
+  #main{margin-left:0;padding-bottom:72px}
+}
+</style>
 </head>
-<body class="m-0 bg-[#edf0f3]">
-<!-- Each part keeps its own styles and code inside its own shadow root, so the two never clash
-     and more parts can be added below the same way. -->
-<div id="boot" class="p-10 text-center text-[13px] text-[#6b7487]">Loading the dashboard…</div>
-<div class="section" id="smart-host"></div>
-<div class="mx-[22px] my-2 h-px bg-[#d9dee6]"></div>
-<div class="section" id="sector-host"></div>
-<div class="mx-[22px] my-2 h-px bg-[#d9dee6]"></div>
-<div class="section" id="lab-host"></div>
+<body>
+<div id="boot">Loading the dashboard…</div>
+
+<aside id="sb">
+  <div class="brand">
+    <div class="logo">S</div>
+    <div class="btxt"><b>Vishal's SMC</b><span>NSE market lab</span></div>
+    <button class="sbtog" id="sbtog" type="button" aria-controls="sb" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">
+      <svg class="ico-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <svg class="ico-open" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+    </button>
+  </div>
+  <nav id="nav">
+    <a href="#/smart" data-nav="smart" title="Smart Money"><svg viewBox="0 0 24 24"><path d="M3 12h3l2-7 4 14 2-7h5"/></svg><span class="lbl">Smart Money</span></a>
+    <a href="#/sectors" data-nav="sectors" title="Sector Map"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span class="lbl">Sector Map</span></a>
+    <a href="#/lab" data-nav="lab" title="Swing Lab"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg><span class="lbl">Swing Lab</span></a>
+  </nav>
+  <div class="sb-foot">
+    <div class="mkt"><span class="pdot" id="mdot"></span><span id="mtxt">Market –</span></div>
+    <div class="clock" data-clock>--:-- IST</div>
+    <div class="tiny">NSE · F&amp;O · Yahoo</div>
+  </div>
+</aside>
+
+<header id="topbar">
+  <div class="logo">S</div>
+  <div><b id="page-title">Smart Money</b><div class="tiny" data-clock>--:-- IST</div></div>
+  <span class="sp"></span>
+  <span class="pill"><span class="pdot" id="mdot2"></span><span id="mtxt2">–</span></span>
+</header>
+
+<main id="main">
+  <div class="host" id="smart-host"></div>
+  <div class="host" id="sector-host"></div>
+  <div class="host" id="lab-host"></div>
+</main>
+
+<nav id="tabs">
+  <a href="#/smart" data-nav="smart"><svg viewBox="0 0 24 24"><path d="M3 12h3l2-7 4 14 2-7h5"/></svg>Smart Money</a>
+  <a href="#/sectors" data-nav="sectors"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>Sector Map</a>
+  <a href="#/lab" data-nav="lab"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg>Swing Lab</a>
+</nav>
+
 <script>
+window.__shell = true;                     // the parts know they live inside a tabbed shell
+const NAV = {smart: "Smart Money", sectors: "Sector Map", lab: "Swing Lab"};
+const URLS = {smart: "/smart.html", sectors: "/sector.html", lab: "/lab.html"};
+const HOSTS = {smart: "smart-host", sectors: "sector-host", lab: "lab-host"};
+const mounted = {}, scrollPos = {};
+let active = null, navToken = 0;
+
 // one compiled Tailwind file, shared by every shadow root (a <link> in the main
 // document does not reach inside a shadow root, so the text is injected per part)
 const TW_P = fetch("/tw.css", {cache: "no-store"}).then(r => r.ok ? r.text() : "").catch(() => "");
@@ -41,12 +163,96 @@ async function mount(hostId, url) {
   }});
   code.forEach(c => new Function("document", c)(scoped));
 }
-(async () => {
-  await mount("smart-host", "/smart.html");
-  document.getElementById("boot").remove();
-  await mount("sector-host", "/sector.html");
-  await mount("lab-host", "/lab.html");
-})();
+
+function pageOf(hash) {
+  const h = hash || "";
+  if (!h || h === "#" || h === "#/") return {page: "smart", fix: "#/smart"};
+  if (h === "#/smart") return {page: "smart"};
+  if (h.startsWith("#/sector/")) return {page: "sectors", fix: "#/sectors/" + h.slice(9)};
+  if (h === "#/sector") return {page: "sectors", fix: "#/sectors"};
+  if (h.startsWith("#/stock/")) return {page: "sectors", fix: "#/sectors/stock/" + h.slice(8)};
+  if (h === "#/sectors" || h.startsWith("#/sectors/")) return {page: "sectors"};
+  if (h === "#/lab" || h.startsWith("#/lab/")) return {page: "lab"};
+  return {page: "smart", fix: "#/smart"};
+}
+
+function paintNav(page) {
+  document.querySelectorAll("[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === page));
+  const t = document.getElementById("page-title");
+  if (t) t.textContent = NAV[page];
+  document.title = NAV[page] + " · Vishal's SMC";
+}
+
+async function ensure(page) {
+  if (mounted[page]) return;
+  await mount(HOSTS[page], URLS[page]);
+  mounted[page] = true;
+}
+
+async function activate(page) {
+  const my = ++navToken, was = active, fresh = !mounted[page];
+  active = page;
+  if (was && was !== page) { scrollPos[was] = window.scrollY; window.__parts?.[was]?.hide?.(); }
+  if (fresh) {
+    document.getElementById("boot").style.display = "flex";
+    try { await ensure(page); }
+    catch (e) { if (my === navToken) active = was; throw e; }
+    if (my !== navToken) return;
+  }
+  for (const [name, id] of Object.entries(HOSTS)) document.getElementById(id).style.display = name === page ? "block" : "none";
+  paintNav(page);
+  document.getElementById("boot").style.display = "none";
+  // a freshly mounted part starts its own load; only re-awaken one that was paused
+  if (was && was !== page && !fresh) window.__parts?.[page]?.show?.();
+  window.scrollTo(0, scrollPos[page] || 0);
+}
+
+async function route() {
+  let r = pageOf(location.hash);
+  if (r.fix && r.fix !== location.hash) { history.replaceState(null, "", r.fix); r = pageOf(location.hash); }
+  if (r.page === active) {
+    if (r.page === "sectors") window.__parts?.sectors?.route?.();
+    return;
+  }
+  try { await activate(r.page); }
+  catch (e) { const b = document.getElementById("boot"); b.style.display = "flex"; b.textContent = "Could not load this page — " + e.message; }
+}
+addEventListener("hashchange", route);
+
+// ---------- sidebar: expand / collapse (remembered) ----------
+const SBT = document.getElementById("sbtog");
+function paintSb() {
+  const min = document.documentElement.classList.contains("nav-min");
+  const label = min ? "Expand sidebar" : "Collapse sidebar";
+  SBT.setAttribute("aria-expanded", String(!min));
+  SBT.setAttribute("aria-label", label);
+  SBT.title = label;
+}
+SBT.onclick = () => {
+  const min = document.documentElement.classList.toggle("nav-min");
+  try { localStorage.setItem("smc.nav", min ? "1" : "0"); } catch (e) {}
+  paintSb();
+};
+paintSb();
+
+// ---------- market clock (the parts keep their own live pills) ----------
+const DOT = () => [document.getElementById("mdot"), document.getElementById("mdot2")];
+const MTX = () => [document.getElementById("mtxt"), document.getElementById("mtxt2")];
+async function market() {
+  try {
+    const d = await (await fetch("/api/market", {cache: "no-store"})).json();
+    DOT().forEach(e => e && e.classList.toggle("on", !!d.open));
+    MTX().forEach(e => { if (e) e.textContent = d.open ? "Market open" : "Market closed"; });
+  } catch (e) { MTX().forEach(x => { if (x) x.textContent = "–"; }); }
+}
+function clock() {
+  const t = new Date().toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit"});
+  document.querySelectorAll("[data-clock]").forEach(e => e.textContent = t + " IST");
+}
+setInterval(clock, 1000); clock();
+setInterval(market, 30000); market();
+
+route();   // default is Smart Money; #/sectors/Bank deep links straight into the sector
 </script>
 </body>
 </html>

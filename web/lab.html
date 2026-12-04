@@ -131,6 +131,7 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
 </main>
 <script>
 const $ = id => document.getElementById(id);
+let ACTIVE = true;          // the shell pauses this page when another tab is open
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
 const sg = v => v == null ? "–" : (v > 0 ? "+" : "") + v;
 const show = (sym, strat) => window.labShow && window.labShow(sym, strat || "candidate", "1d");
@@ -213,6 +214,7 @@ function robust() {
 }
 
 function draw() {
+  if (!ACTIVE) { requestAnimationFrame(draw); return; }
   const cv = $("swcv"), w = $("swc"), dpr = devicePixelRatio || 1, W = w.clientWidth, H = w.clientHeight;
   if (W && (cv.width !== W * dpr || cv.height !== H * dpr)) { cv.width = W * dpr; cv.height = H * dpr; }
   const x = cv.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
@@ -252,10 +254,18 @@ $("swcv").onmouseleave = () => { SWH = null; $("swtip").style.display = "none"; 
 requestAnimationFrame(draw);
 load();
 setInterval(async () => {
+  if (!ACTIVE) return;
   try { const s = await (await fetch("/api/lab/swing")).json(); if (!SWD || !s.live) return;
     const key = JSON.stringify(s.live); if (key !== PREV) { const first = !PREV; PREV = key; SWD.live = s.live; radar();
       if (!first) document.querySelectorAll(".list").forEach(l => { l.classList.add("flash"); setTimeout(() => l.classList.remove("flash"), 1000); }); } } catch (e) {}
 }, 30000);
+
+// ---------- lifecycle for the tabbed shell ----------
+window.__parts = window.__parts || {};
+window.__parts.lab = {
+  show() { ACTIVE = true; load(); },
+  hide() { ACTIVE = false; }
+};
 </script>
 </body>
 </html>

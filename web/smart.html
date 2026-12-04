@@ -17,6 +17,7 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:12px/1.35 "JetBrai
 header{display:flex;align-items:center;gap:14px;padding:12px 22px 6px}
 header h1{margin:0;font:700 19px "Barlow Condensed";letter-spacing:.6px}
 header .sub{color:var(--muted);font-size:11.5px}
+@media(max-width:820px){header h1{display:none}}
 header .sp{flex:1}
 .live{font-size:11.5px;font-weight:700;display:flex;align-items:center;gap:6px}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--up);animation:pl 1.2s infinite}@keyframes pl{50%{opacity:.25}}
@@ -156,7 +157,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 </head>
 <body>
 <header><h1>SMART MONEY</h1><span class="sub">Every F&amp;O stock and NIFTY, BANKNIFTY, SENSEX: displacement, structure, zones and liquidity, live</span>
-  <span class="sp"></span><a href="#sectormap" onclick="document.querySelector('#sector-host').scrollIntoView({behavior:'smooth'});return false">Sector map ↓</a><span class="live" id="live"><span class="dot"></span>LIVE · –</span></header>
+  <span class="sp"></span><span class="live" id="live"><span class="dot"></span>LIVE · –</span></header>
 <main>
   <div class="cards" id="cards"></div>
   <div id="stage">
@@ -183,6 +184,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 </div></div>
 <script>
 const $ = id => document.getElementById(id);
+let ACTIVE = true;          // the shell pauses this page when another tab is open
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pc = (x, d = 2) => x == null ? "–" : (x > 0 ? "+" : "") + Number(x).toFixed(d) + "%";
 const C = {up: "#2f9e5f", down: "#d6455d", upL: "#9fd8b5", downL: "#f0a9b5", ink: "#141a26", blue: "#3b5bdb", grid: "#dfe3ea"};
@@ -546,7 +548,7 @@ function bez(c, t) {                    // a point on a connector's curve
 }
 function fxLoop(now) {
   requestAnimationFrame(fxLoop);
-  if (document.hidden || !D || !G || now - FX.last < 66) return;          // ~15 frames a second is enough for a slow dot
+  if (document.hidden || !ACTIVE || !D || !G || now - FX.last < 66) return;          // ~15 frames a second is enough for a slow dot
   FX.last = now;
   const g = G, cv = $("fx"), dpr = Math.min(2, devicePixelRatio || 1), W = g.W, Hh = g.Hs;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hh * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); cv.style.width = W + "px"; cv.style.height = Hh + "px"; }
@@ -612,10 +614,10 @@ function fastRender() {
   PREV = Object.fromEntries(D.stocks.map(x => [x.sym, [x.from_open, x.disp]]));
   if (H && H.type === "stock") setH({...H});
 }
-setInterval(() => { if (!RTD || !D) return; RTD = false; relist(); if (!document.querySelector("#modal[style*=flex]")) fastRender(); }, 250);
+setInterval(() => { if (!ACTIVE || !RTD || !D) return; RTD = false; relist(); if (!document.querySelector("#modal[style*=flex]")) fastRender(); }, 250);
 new ResizeObserver(() => render()).observe($("stage"));
-load();     // the page's #hash belongs to the Sector Map below
-setInterval(load, 4000);
+load();     // the shell mounts this page on its first visit
+setInterval(() => { if (ACTIVE) load(); }, 4000);
 
 // ---------- pop-up chart with the smart-money layers, live last candle ----------
 let MC, MS, MV, MA, MB, MD = null, MTF = "5m", MSYM = null, MQ = null;
@@ -827,7 +829,7 @@ function tsel(idx) {
 }
 $("tstrat").onchange = e => { TSTRAT = e.target.value; tload(); };
 $("texit").onchange = e => { TEXIT = e.target.value; tload(); };
-setInterval(() => { if ($("modal").style.display === "flex") tload(); }, 60000);
+setInterval(() => { if (ACTIVE && $("modal").style.display === "flex") tload(); }, 60000);
 function tmarks() {
   if (!MS || !MD) return;
   const have = new Set(MD.candles.map(c => c.time)), m = SMK.filter(k => have.has(k.time));
@@ -1018,6 +1020,12 @@ function rdraw() {
 }
 
 window.labShow = (sym, strat, tf) => { TSTRAT = strat || "candidate"; TEXIT = ""; LAY.trades = true; MSYM = sym; MTF = tf || (isIdx(sym) ? "5m" : "1d"); $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); };
+// ---------- lifecycle for the tabbed shell ----------
+window.__parts = window.__parts || {};
+window.__parts.smart = {
+  show() { ACTIVE = true; load(); if ($("modal").style.display === "flex") { loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); } },
+  hide() { ACTIVE = false; clearInterval(MQ); MQ = null; $("tip").style.display = "none"; }
+};
 window.openChart = openChart;     // tiles and cards call it from their HTML
 </script>
 </body>
