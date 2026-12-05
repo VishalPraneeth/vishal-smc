@@ -5,3 +5,5 @@ data/
 .DS_Store
 node_modules/
 **/node_modules/
+
+# Stop-Process -Id (Get-NetTCPConnection -LocalPort 8810).OwningProcess -Force

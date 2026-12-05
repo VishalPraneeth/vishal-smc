@@ -32,7 +32,11 @@ def _num(x):
 
 def quarters(sym):
     """Last 8 quarters from NSE's integrated filings, in Rs crore (NSE reports Rs lakh). Consolidated when filed."""
-    rows = M.get_json(f"{NSE}/NextApi/apiClient/GetQuoteApi?functionName=getIntegratedFilingData&symbol={urllib.parse.quote(sym)}", 20) or []
+    try:
+        rows = M.get_json(f"{NSE}/NextApi/apiClient/GetQuoteApi?functionName=getIntegratedFilingData&symbol={urllib.parse.quote(sym)}", 20) or []
+    except Exception:
+        # NSE blocked or filing endpoint down: keep whatever the rest of the note can say.
+        rows = []
     by = {}
     for r in rows:
         q = r.get("gfrQuaterEnded")
@@ -309,10 +313,25 @@ def build(sym):
     return out
 
 
+_FAIL = {}
+
+
 def report(sym, fresh=False):
     p = DIR / f"{sym}.json"
     if not fresh and p.exists() and time.time() - p.stat().st_mtime < 12 * 3600:
         return json.loads(p.read_text())
-    r = build(sym)
+    # When NSE is cooling down every open would rebuild and fail; remember it briefly.
+    if not fresh and time.time() - _FAIL.get(sym, 0) < 60:
+        return {"sym": sym, "error": "research temporarily unavailable"}
+    try:
+        r = build(sym)
+    except Exception as e:
+        _FAIL[sym] = time.time()
+        if p.exists():
+            try:
+                return json.loads(p.read_text())
+            except Exception:
+                pass
+        return {"sym": sym, "error": str(e) or "research unavailable"}
     p.write_text(json.dumps(r, default=float))
     return r

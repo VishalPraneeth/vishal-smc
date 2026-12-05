@@ -4,6 +4,7 @@ Run ./run.sh, then open http://localhost:8810.
 
 Two data engines run side by side: sm/ (the Smart Money tape) and sx/ (the Sector Map)."""
 import json
+import socket
 import threading
 import time
 import urllib.parse
@@ -185,7 +186,7 @@ def rel_chart(a, b, items):
     """Two series rebased to 100 over the same days, with headline pins."""
     if a is None or b is None:
         return None
-    df = pd.concat([a, b], axis=1).ffill().dropna().iloc[-55:]
+    df = pd.concat([a, b], axis=1, sort=False).ffill().dropna().iloc[-55:]
     if len(df) < 5:
         return None
     df = df / df.iloc[0] * 100
@@ -426,13 +427,48 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
     def send_json(self, obj, code=200):
-        body = json.dumps(obj, default=str).encode()
+        # Fast path: one C-encoded body. Compact separators keep the 4-second tape payload
+        # small. If the machine is genuinely out of memory, fall back to chunked streaming
+        # so the str and bytes never coexist.
+        try:
+            body = json.dumps(obj, default=str, separators=(",", ":")).encode()
+        except MemoryError:
+            return self._send_json_chunked(obj, code)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (MemoryError, BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            # Out of memory mid-write or the browser navigated away; just close.
+            self.close_connection = True
+
+    def _send_json_chunked(self, obj, code):
+        """Memory-safe last resort: encode and write a chunk at a time."""
+        enc = json.JSONEncoder(default=str, separators=(",", ":"))
+        try:
+            size = sum(len(chunk.encode()) for chunk in enc.iterencode(obj))
+        except MemoryError:
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            body = b'{"error":"out of memory building the response"}'
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(size))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            for chunk in enc.iterencode(obj):
+                self.wfile.write(chunk.encode())
+        except (MemoryError, BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            self.close_connection = True
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -486,11 +522,19 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(chart(q.get("sym", "RELIANCE").upper(), q.get("tf", "5m")))
             if u.path == "/api/tick":
                 return self.send_json(tick([s for s in q.get("syms", "").split(",") if s][:150]))
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            self.close_connection = True
+            return
         except Exception as e:
             import traceback
             traceback.print_exc()
             return self.send_json({"error": str(e)}, 500)
-        return super().do_GET()
+        try:
+            return super().do_GET()
+        except MemoryError:
+            # Static files are copied in chunks; if the machine is out of memory just drop the
+            # connection rather than dumping a traceback for every asset.
+            self.close_connection = True
 
 
 def boot():
@@ -525,7 +569,25 @@ def boot():
     threading.Thread(target=warm, daemon=True).start()
 
 
+def port_in_use(host="127.0.0.1", port=PORT):
+    """True if something is already accepting connections on the port.
+
+    Windows sets SO_REUSEADDR on http.server, so a second copy can bind :8810
+    without an error and both processes then answer requests. Check first and
+    refuse to start a duplicate."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((host, port)) == 0
+
+
 if __name__ == "__main__":
+    if port_in_use():
+        print(f"Another copy is already running on http://localhost:{PORT}", flush=True)
+        print(f"Find it with:  netstat -ano | findstr :{PORT}", flush=True)
+        print("Stop it with:  taskkill /PID <pid> /F", flush=True)
+        raise SystemExit(1)
+    # Reserve the port before the slow boot so a second copy cannot slip in.
+    httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     boot()
     print(f"Vishal's SMC: http://localhost:{PORT}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    httpd.serve_forever()

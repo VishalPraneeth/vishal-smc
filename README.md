@@ -118,8 +118,10 @@ npm run build:css
 cannot reach inside a shadow root).
 
 ## Data sources
-NSE's public website (index members, quotes, company filings), Yahoo Finance (price history), Google News RSS
-(headlines) and Wikipedia (company summaries), each fetched politely from your own computer for your own use. Check each source's terms before using the data for anything else.
+NSE's public website (index members, quotes, company filings), Yahoo Finance (price history), free news RSS
+feeds (Google News, RBI, SEBI and optional publishers; see [docs/news-sources.md](docs/news-sources.md)) and
+Wikipedia (company summaries), each fetched politely from your own computer for your own use. Check each source's
+terms before using the data for anything else.
 
 ## License
 MIT. See [LICENSE](LICENSE).
