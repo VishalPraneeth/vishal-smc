@@ -202,6 +202,8 @@ table.ag td{padding:2px 4px;text-align:right;font-family:"JetBrains Mono";font-s
 <script>
 const $ = id => document.getElementById(id);
 let ACTIVE = true;          // the shell pauses this page when another tab is open
+let LIVE = true;            // the server's session flag: live prices only matter around the open
+const marketActive = () => (window.MKT && typeof window.MKT.active === "boolean") ? window.MKT.active : LIVE !== false;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pc = (x, d = 2) => x == null || isNaN(x) ? "–" : (x > 0 ? "+" : "") + Number(x).toFixed(d) + "%";
 const cls = x => x > 0 ? "up" : x < 0 ? "down" : "";
@@ -643,6 +645,7 @@ async function tick() {
   try {
     const syms = onScreen();
     const t = await (await fetch("/api/tick?syms=" + encodeURIComponent(syms.join(",")))).json();
+    LIVE = t.active !== false;
     $("livep").innerHTML = t.market === "open" ? `<span class="dot"></span>Live · NSE indices · ${new Date(t.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"})}` : `<span class="dot" style="background:#9aa3b2;animation:none"></span>Market ${esc(t.market)}`;
     if (ST.view === "horizon" && ST.range === "today" && AT == null && !PLAY) {
       DATA.sectors.forEach(s => { const x = t.sectors[s.name]; if (x && x.v != null) s.v = x.v; });
@@ -661,13 +664,35 @@ async function tick() {
     flash();
   } catch (e) {}
 }
-setInterval(() => { if (ACTIVE) tick(); }, 1000);      // prices come from the live feed on the server: poll every second
-setInterval(() => { if (ACTIVE && !PLAY && AT == null && $("modal").style.display !== "flex") load(false); }, 30000);
+// prices come from the live feed on the server: every second while the session is
+// active, once a minute outside it (the server holds the last close)
+let lastTick = 0;
+setInterval(() => {
+  if (!ACTIVE) return;
+  const every = marketActive() ? 1000 : 60000;
+  if (Date.now() - lastTick < every) return;
+  lastTick = Date.now(); tick();
+}, 1000);
+let lastView = Date.now();
+setInterval(() => {
+  if (!ACTIVE || PLAY || AT != null || $("modal").style.display === "flex") return;
+  const every = marketActive() ? 30000 : 300000;
+  if (Date.now() - lastView < every) return;
+  lastView = Date.now(); load(false);
+}, 1000);
 new ResizeObserver(() => { if (DATA && ST.view === "horizon") drawHorizon(); }).observe($("view"));
 route();
 
 // ---------- chart pop-up ----------
 let MC, MS, MV, MA, MB, MD = null, MTF = "5m", MSYM = null, MQ = null;
+let lastMlive = 0;
+function startMq() { clearInterval(MQ); MQ = setInterval(mlivePoll, 3000); }
+function mlivePoll() {
+  if (!ACTIVE || $("modal").style.display !== "flex") return;
+  const every = marketActive() ? 3000 : 60000;
+  if (Date.now() - lastMlive < every) return;
+  lastMlive = Date.now(); mlive();
+}
 const LAY = {ob: true, fvg: false, structure: true, liquidity: true, vwap: true};
 const IST_TZ = "Asia/Kolkata";
 function istTick(t, type) {     // time-axis labels in IST (Lightweight Charts' default formatter prints UTC)
@@ -711,7 +736,7 @@ function supertrend(cs, k) {     // standard Supertrend: hl2 ± k*ATR, ratcheted
   }
   return line;
 }
-function openChart(sym) { MSYM = sym; MTF = "5m"; $("modal").style.display = "flex"; mload(); clearInterval(MQ); MQ = setInterval(mlive, 3000); }
+function openChart(sym) { MSYM = sym; MTF = "5m"; $("modal").style.display = "flex"; mload(); startMq(); }
 function mclose() { $("modal").style.display = "none"; clearInterval(MQ); }
 $("mx").onclick = mclose; $("modal").onclick = e => { if (e.target.id === "modal") mclose(); }; addEventListener("keydown", e => { if (e.key === "Escape") mclose(); });
 function mbar() {
@@ -863,7 +888,13 @@ function tsel(idx) {
 }
 $("tstrat").onchange = e => { TSTRAT = e.target.value; tload(); };
 $("texit").onchange = e => { TEXIT = e.target.value; tload(); };
-setInterval(() => { if (ACTIVE && $("modal").style.display === "flex") tload(); }, 60000);
+let lastTload = Date.now();
+setInterval(() => {
+  if (!ACTIVE || $("modal").style.display !== "flex") return;
+  const every = marketActive() ? 60000 : 300000;
+  if (Date.now() - lastTload < every) return;
+  lastTload = Date.now(); tload();
+}, 1000);
 function tmarks() {
   if (!MS || !MD) return;
   const have = new Set(MD.candles.map(c => c.time)), m = SMK.filter(k => have.has(k.time));
@@ -1059,7 +1090,7 @@ window.__parts.sectors = {
   route,
   show() {
     ACTIVE = true; route();
-    if ($("modal").style.display === "flex") { clearInterval(MQ); MQ = setInterval(mlive, 3000); }
+    if ($("modal").style.display === "flex") startMq();
   },
   hide() {
     ACTIVE = false;

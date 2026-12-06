@@ -22,6 +22,14 @@ HOLI = DATA / "holidays.json"
 BLOCK_UNTIL = 0.0
 BLOCK_SECS = 900
 
+# Live polling only matters around the session.  A buffer keeps the open/close
+# transitions smooth: start at 09:00 (pre-open) and keep the last few minutes
+# after 15:30 so the final prints are captured before everything goes quiet.
+SESSION_OPEN = 9 * 60 + 15      # 09:15 IST
+SESSION_CLOSE = 15 * 60 + 30    # 15:30 IST
+BUFFER_BEFORE = 15              # minutes before the open
+BUFFER_AFTER = 15               # minutes after the close
+
 
 def get(url, timeout=20):
     global BLOCK_UNTIL
@@ -78,6 +86,20 @@ def market_status(t=None):
 
 def is_open():
     return market_status() == "open"
+
+
+def is_active(t=None, before=BUFFER_BEFORE, after=BUFFER_AFTER, hol=None):
+    """True while live polling is useful: the session plus a small buffer.
+
+    Weekends, holidays and the long overnight window return False, so the
+    background loops and the browser can stop calling NSE/Yahoo until the next
+    session.  ``hol`` is injectable for tests.
+    """
+    t = t or now_ist()
+    if not is_trading_day(t.date(), hol):
+        return False
+    m = t.hour * 60 + t.minute
+    return (SESSION_OPEN - max(0, int(before))) <= m < (SESSION_CLOSE + max(0, int(after)))
 
 
 def session_minutes(idx):

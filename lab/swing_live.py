@@ -235,4 +235,4 @@ def run(log=print):
                 scan(log)
         except Exception as e:
             log(f"swing scan error: {e}")
-        time.sleep(300)
+        time.sleep(300 if M.is_active() else 900)

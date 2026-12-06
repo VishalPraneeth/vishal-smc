@@ -185,6 +185,8 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 <script>
 const $ = id => document.getElementById(id);
 let ACTIVE = true;          // the shell pauses this page when another tab is open
+let LIVE = true;            // the server's session flag: live prices only matter around the open
+const marketActive = () => (window.MKT && typeof window.MKT.active === "boolean") ? window.MKT.active : LIVE !== false;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pc = (x, d = 2) => x == null ? "–" : (x > 0 ? "+" : "") + Number(x).toFixed(d) + "%";
 const C = {up: "#2f9e5f", down: "#d6455d", upL: "#9fd8b5", downL: "#f0a9b5", ink: "#141a26", blue: "#3b5bdb", grid: "#dfe3ea"};
@@ -527,6 +529,7 @@ async function load() {
   try {
     const full = Date.now() - LAST_FULL > 30000;
     const nd = await (await fetch(full ? "/api/sm/live" : "/api/sm/live?paths=0")).json();
+    LIVE = nd.active !== false;
     if (!nd.stocks || !nd.stocks.length) { $("live").innerHTML = "loading the tape (about a minute)…"; return; }
     if (full) { LAST_FULL = Date.now(); PATHS = Object.fromEntries(nd.stocks.map(s => [s.sym, s.path])); }
     const m = nowMin();
@@ -617,10 +620,25 @@ function fastRender() {
 setInterval(() => { if (!ACTIVE || !RTD || !D) return; RTD = false; relist(); if (!document.querySelector("#modal[style*=flex]")) fastRender(); }, 250);
 new ResizeObserver(() => render()).observe($("stage"));
 load();     // the shell mounts this page on its first visit
-setInterval(() => { if (ACTIVE) load(); }, 4000);
+// every 4 s while the session is active, once a minute outside it
+let lastLoad = Date.now();
+setInterval(() => {
+  if (!ACTIVE) return;
+  const every = marketActive() ? 4000 : 60000;
+  if (Date.now() - lastLoad < every) return;
+  lastLoad = Date.now(); load();
+}, 1000);
 
 // ---------- pop-up chart with the smart-money layers, live last candle ----------
 let MC, MS, MV, MA, MB, MD = null, MTF = "5m", MSYM = null, MQ = null;
+let lastCandle = 0;
+function startMq() { clearInterval(MQ); MQ = setInterval(liveCandlePoll, 3000); }
+function liveCandlePoll() {
+  if (!ACTIVE || $("modal").style.display !== "flex") return;
+  const every = marketActive() ? 3000 : 60000;
+  if (Date.now() - lastCandle < every) return;
+  lastCandle = Date.now(); liveCandle();
+}
 const LAY = {ob: true, fvg: false, structure: true, liquidity: true, vwap: true};
 const IST_TZ = "Asia/Kolkata";
 function istTick(t, type) {     // time-axis labels in IST (Lightweight Charts' default formatter prints UTC)
@@ -664,7 +682,7 @@ function supertrend(cs, k) {     // standard Supertrend: hl2 ± k*ATR, ratcheted
   }
   return line;
 }
-function openChart(sym) { MSYM = sym; MTF = "5m"; $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); }
+function openChart(sym) { MSYM = sym; MTF = "5m"; $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); startMq(); }
 function closeChart() { $("modal").style.display = "none"; clearInterval(MQ); render(); }
 $("mx").onclick = closeChart; $("modal").onclick = e => { if (e.target.id === "modal") closeChart(); };
 addEventListener("keydown", e => { if (e.key === "Escape") closeChart(); });
@@ -829,7 +847,13 @@ function tsel(idx) {
 }
 $("tstrat").onchange = e => { TSTRAT = e.target.value; tload(); };
 $("texit").onchange = e => { TEXIT = e.target.value; tload(); };
-setInterval(() => { if (ACTIVE && $("modal").style.display === "flex") tload(); }, 60000);
+let lastTload = Date.now();
+setInterval(() => {
+  if (!ACTIVE || $("modal").style.display !== "flex") return;
+  const every = marketActive() ? 60000 : 300000;
+  if (Date.now() - lastTload < every) return;
+  lastTload = Date.now(); tload();
+}, 1000);
 function tmarks() {
   if (!MS || !MD) return;
   const have = new Set(MD.candles.map(c => c.time)), m = SMK.filter(k => have.has(k.time));
@@ -1019,11 +1043,11 @@ function rdraw() {
   el.querySelectorAll(".rp-t tr[data-s]").forEach(tr => tr.onclick = () => { MSYM = tr.dataset.s; typeof loadChart === "function" ? loadChart() : mload(); });
 }
 
-window.labShow = (sym, strat, tf) => { TSTRAT = strat || "candidate"; TEXIT = ""; LAY.trades = true; MSYM = sym; MTF = tf || (isIdx(sym) ? "5m" : "1d"); $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); };
+window.labShow = (sym, strat, tf) => { TSTRAT = strat || "candidate"; TEXIT = ""; LAY.trades = true; MSYM = sym; MTF = tf || (isIdx(sym) ? "5m" : "1d"); $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); startMq(); };
 // ---------- lifecycle for the tabbed shell ----------
 window.__parts = window.__parts || {};
 window.__parts.smart = {
-  show() { ACTIVE = true; load(); if ($("modal").style.display === "flex") { loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); } },
+  show() { ACTIVE = true; load(); if ($("modal").style.display === "flex") { loadChart(); startMq(); } },
   hide() { ACTIVE = false; clearInterval(MQ); MQ = null; $("tip").style.display = "none"; }
 };
 window.openChart = openChart;     // tiles and cards call it from their HTML

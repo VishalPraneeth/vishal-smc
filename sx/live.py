@@ -117,7 +117,7 @@ def record():
 
 
 def run(log=print):
-    last = {"idx": 0, "watch": 0, "members": 0, "fast": 0, "day": None}
+    last = {"idx": 0, "watch": 0, "members": 0, "fast": 0, "day": None, "cold": 0}
     while True:
         try:
             today = M.now_ist().date()
@@ -125,22 +125,43 @@ def run(log=print):
                 p = DAYS / f"{today}.json"
                 S["day"] = json.loads(p.read_text()) if p.exists() else {"snaps": []}
                 last["day"] = today
-            live = M.is_open()
-            if time.time() - last["idx"] >= (30 if live else 300):
-                try:
-                    S["indices"] = all_indices() or S["indices"]
-                except Exception as e:
-                    if "cooling down" not in str(e):
-                        log(f"live indices: {e}")
-                last["idx"] = time.time()
-            if time.time() - last["watch"] >= (30 if live else 300):
-                try:
-                    S["stocks"] = watch("NIFTY 500") or S["stocks"]
-                except Exception as e:
-                    if "cooling down" not in str(e):
-                        log(f"live watch: {e}")
-                last["watch"] = time.time()
-            if time.time() - last["members"] >= 3600:
+            active = M.is_active()
+            # Spark is a live-price overlay; if it is missing, wait for the next
+            # session instead of retrying Yahoo all weekend.
+            cold = not (S["indices"] and S["stocks"])
+            # Outside the session, keep the last close in memory and make no
+            # external calls.  A cold start still fills the state once; a failed
+            # fill is retried politely every five minutes.
+            if cold and not active:
+                if time.time() - last["cold"] < 300:
+                    cold = False
+                else:
+                    last["cold"] = time.time()     # mark the attempt before any call
+            if active or cold:
+                if time.time() - last["idx"] >= (30 if active else 0):
+                    try:
+                        S["indices"] = all_indices() or S["indices"]
+                    except Exception as e:
+                        if "cooling down" not in str(e):
+                            log(f"live indices: {e}")
+                    last["idx"] = time.time()
+                if time.time() - last["watch"] >= (30 if active else 0):
+                    try:
+                        S["stocks"] = watch("NIFTY 500") or S["stocks"]
+                    except Exception as e:
+                        if "cooling down" not in str(e):
+                            log(f"live watch: {e}")
+                    last["watch"] = time.time()
+                if time.time() > S["slow_until"]:
+                    ys = list(dict.fromkeys(U.YAHOO.values()))
+                    if time.time() < S["focus_until"]:
+                        ys += [s + ".NS" for s in S["focus"]]
+                    got = spark(ys)
+                    with LOCK:
+                        S["spark"].update(got)
+                    last["fast"] = time.time()
+            # Members rarely change: hourly while trading, once a day otherwise.
+            if active or cold or time.time() - last["members"] >= 24 * 3600:
                 mem = {}
                 for sec in U.SECTORS:
                     try:
@@ -150,17 +171,9 @@ def run(log=print):
                     time.sleep(0.3)
                 S["members"] = mem or S["members"]
                 last["members"] = time.time()
-            if time.time() > S["slow_until"] and (live or time.time() - last["fast"] > 300):
-                ys = list(dict.fromkeys(U.YAHOO.values()))
-                if time.time() < S["focus_until"]:
-                    ys += [s + ".NS" for s in S["focus"]]
-                got = spark(ys)
-                with LOCK:
-                    S["spark"].update(got)
-                last["fast"] = time.time()
             record()
             S["time"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         except Exception as e:
             if "cooling down" not in str(e):
                 log(f"live: {e}")
-        time.sleep(5 if M.is_open() else 30)
+        time.sleep(5 if M.is_active() else 60)

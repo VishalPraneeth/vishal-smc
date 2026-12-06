@@ -132,6 +132,7 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
 <script>
 const $ = id => document.getElementById(id);
 let ACTIVE = true;          // the shell pauses this page when another tab is open
+const marketActive = () => !(window.MKT && window.MKT.active === false);   // the swing scan is precomputed, so only pace it
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
 const sg = v => v == null ? "–" : (v > 0 ? "+" : "") + v;
 const show = (sym, strat) => window.labShow && window.labShow(sym, strat || "candidate", "1d");
@@ -253,12 +254,16 @@ $("swcv").onmousemove = e => {
 $("swcv").onmouseleave = () => { SWH = null; $("swtip").style.display = "none"; };
 requestAnimationFrame(draw);
 load();
+let lastLab = Date.now();
 setInterval(async () => {
   if (!ACTIVE) return;
+  const every = marketActive() ? 30000 : 300000;
+  if (Date.now() - lastLab < every) return;
+  lastLab = Date.now();
   try { const s = await (await fetch("/api/lab/swing")).json(); if (!SWD || !s.live) return;
     const key = JSON.stringify(s.live); if (key !== PREV) { const first = !PREV; PREV = key; SWD.live = s.live; radar();
       if (!first) document.querySelectorAll(".list").forEach(l => { l.classList.add("flash"); setTimeout(() => l.classList.remove("flash"), 1000); }); } } catch (e) {}
-}, 30000);
+}, 1000);
 
 // ---------- lifecycle for the tabbed shell ----------
 window.__parts = window.__parts || {};

@@ -134,6 +134,9 @@ button{font:inherit}
 
 <script>
 window.__shell = true;                     // the parts know they live inside a tabbed shell
+// Shared session state: the parts read window.MKT and can listen for the "market"
+// event.  active is null until the first /api/market reply (optimistic start).
+window.MKT = {open: false, active: null};
 const NAV = {smart: "Smart Money", sectors: "Sector Map", lab: "Swing Lab"};
 const URLS = {smart: "/smart.html", sectors: "/sector.html", lab: "/lab.html"};
 const HOSTS = {smart: "smart-host", sectors: "sector-host", lab: "lab-host"};
@@ -241,16 +244,25 @@ const MTX = () => [document.getElementById("mtxt"), document.getElementById("mtx
 async function market() {
   try {
     const d = await (await fetch("/api/market", {cache: "no-store"})).json();
-    DOT().forEach(e => e && e.classList.toggle("on", !!d.open));
-    MTX().forEach(e => { if (e) e.textContent = d.open ? "Market open" : "Market closed"; });
+    const next = {open: !!d.open, active: d.active !== false};
+    const changed = !window.MKT || window.MKT.open !== next.open || window.MKT.active !== next.active;
+    window.MKT = next;
+    DOT().forEach(e => e && e.classList.toggle("on", next.open));
+    MTX().forEach(e => { if (e) e.textContent = next.open ? "Market open" : "Market closed"; });
+    if (changed) window.dispatchEvent(new CustomEvent("market", {detail: next}));
   } catch (e) { MTX().forEach(x => { if (x) x.textContent = "–"; }); }
 }
 function clock() {
   const t = new Date().toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit"});
   document.querySelectorAll("[data-clock]").forEach(e => e.textContent = t + " IST");
 }
+async function marketLoop() {
+  await market();
+  // outside the session nothing changes: check once a minute instead of every 30 s
+  setTimeout(marketLoop, window.MKT && window.MKT.active === false ? 60000 : 30000);
+}
 setInterval(clock, 1000); clock();
-setInterval(market, 30000); market();
+marketLoop();
 
 route();   // default is Smart Money; #/sectors/Bank deep links straight into the sector
 </script>

@@ -289,7 +289,7 @@ def snapshot(paths=True):
         secs.setdefault(r["sector"], []).append(r)
     sectors = sorted([{"name": k, "pct": round(float(np.mean([r["pct"] for r in v])), 2), "up": sum(r["pct"] > 0 for r in v),
                        "down": sum(r["pct"] < 0 for r in v), "n": len(v)} for k, v in secs.items()], key=lambda s: -s["pct"])
-    return {"time": STATE["time"], "market": M.market_status(), "errors": STATE["errors"], "indices": idx, "stocks": stocks,
+    return {"time": STATE["time"], "market": M.market_status(), "active": M.is_active(), "errors": STATE["errors"], "indices": idx, "stocks": stocks,
             "sectors": sectors, "bull": [r["sym"] for r in sorted(stocks, key=lambda r: r.get("rank", 999)) if r.get("side") == "bull"],
             "bear": [r["sym"] for r in sorted(stocks, key=lambda r: r.get("rank", 999)) if r.get("side") == "bear"]}
 
@@ -323,7 +323,7 @@ def chart(sym, tf="5m"):
 
 
 def run(log=print):
-    last = {"day": None, "nse": 0, "stocks": 0, "struct": 0}
+    last = {"day": None, "nse": 0, "stocks": 0, "struct": 0, "cold": 0}
     while True:
         try:
             today = M.now_ist().date()
@@ -346,24 +346,38 @@ def run(log=print):
                         pass
                 cycle(True, True)                 # show prices before the slow daily levels arrive
                 STATE["daily"] = load_daily(list(STATE["meta"]), log)
-            live = M.is_open()
-            if time.time() - last["nse"] >= (300 if live else 1800):
-                try:
-                    STATE["meta"] = fno_list() or STATE["meta"]
-                except Exception as e:
-                    log(f"NSE list: {e}")
-                last["nse"] = time.time()
-            slow = time.time() < STATE["slow_until"]
-            every = 12 if live and not slow else 60 if live else 300
-            if time.time() - last["stocks"] >= every:
-                st = time.time() - last["struct"] >= 60
-                cycle(True, st)
-                last["stocks"] = time.time()
-                if st:
-                    last["struct"] = time.time()
-            elif live and not slow:
-                cycle(False, False)
+            active = M.is_active()
+            if active:
+                if time.time() - last["nse"] >= 300:
+                    try:
+                        STATE["meta"] = fno_list() or STATE["meta"]
+                    except Exception as e:
+                        log(f"NSE list: {e}")
+                    last["nse"] = time.time()
+                slow = time.time() < STATE["slow_until"]
+                every = 12 if not slow else 60
+                if time.time() - last["stocks"] >= every:
+                    st = time.time() - last["struct"] >= 60
+                    cycle(True, st)
+                    last["stocks"] = time.time()
+                    if st:
+                        last["struct"] = time.time()
+                elif not slow:
+                    cycle(False, False)
+            else:
+                # Market closed: hold the last snapshot and make no price
+                # calls.  Only fill an empty state (cold start) and refresh the
+                # F&O list once a day.
+                if not STATE["stocks"] and time.time() - last["cold"] >= 300:
+                    last["cold"] = time.time()     # mark the attempt before any call
+                    cycle(True, True)
+                if time.time() - last["nse"] >= 24 * 3600:
+                    try:
+                        STATE["meta"] = fno_list() or STATE["meta"]
+                    except Exception as e:
+                        log(f"NSE list: {e}")
+                    last["nse"] = time.time()
         except Exception as e:
             if "cooling down" not in str(e):
                 log(f"feed: {e}")
-        time.sleep(4 if M.is_open() else 60)
+        time.sleep(4 if M.is_active() else 60)

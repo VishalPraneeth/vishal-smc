@@ -84,9 +84,16 @@ never triggers a full market download; it reads the latest snapshot.
    - `lab.swing_live.run` — swing scan and summary.
    - a slow universe loop — classification and daily history, refreshed hourly
      (individual stocks only refresh weekly).
-   - a multi-source news warmer — sector headlines every 10 minutes (Google
-     News, RBI and SEBI are enabled by default).
+   - a multi-source news warmer — sector headlines every 10 minutes while the
+     session is active, every 30 minutes otherwise (Google News, RBI and SEBI
+     are enabled by default).
 4. Starts `ThreadingHTTPServer` on `127.0.0.1:8810`.
+
+All live engines gate their price work on `sx.market.is_active()`: the
+09:15–15:30 session plus a 15-minute buffer on each side (09:00–15:45 IST,
+trading days only). Outside that window they keep the last close in memory and
+make no NSE/Yahoo price calls, apart from filling an empty state on a cold start
+and refreshing the F&O list / sector members once a day.
 
 One OS process, many daemon threads. The workload is mostly network I/O and
 pandas work, so threads are adequate; there is no multiprocessing and no worker
@@ -140,8 +147,11 @@ The shell is not a framework. It is ~250 lines of HTML/CSS/JS that provide:
   one. Every part also keeps an `ACTIVE` flag; all timers and animation loops
   check it, so a hidden page makes no API calls. `show()` performs one immediate
   refresh, then normal polling resumes.
-- **Market chrome** — the shell polls `/api/market` every 30 seconds for the
-  open/closed dot and renders an IST clock from the browser clock.
+- **Market chrome** — the shell polls `/api/market` every 30 seconds while the
+  session is active (once a minute otherwise) for the open/closed dot, publishes
+  the result as `window.MKT = {open, active}` and fires a `market` event when it
+  changes. Parts read `window.MKT.active` to pick their fast or closed cadence.
+  An IST clock renders from the browser clock.
 - **Scroll memory** — the shell stores `window.scrollY` per page before hiding
   it and restores it on return.
 
@@ -176,9 +186,13 @@ globals (`window.go`, `window.openChart`, `window.labShow`, `window.__parts`).
 
 | Part | File | Main APIs | Refresh |
 |---|---|---|---|
-| Smart Money | `web/smart.html` | `/api/sm/live` (light 4 s, full paths 30 s), `/api/sm/chart`, `/api/sm/quote`, `/api/lab/trades`, `/api/research` | 4 s tape; 3 s live candle in an open chart; 60 s chart table; on demand for research |
-| Sector Map | `web/sector.html` | `/api/horizon`, `/api/sector`, `/api/stock`, `/api/tick`, `/api/chart`, `/api/search`, `/api/research` | 1 s `/api/tick` for on-screen symbols; 30 s full reload; 3 s chart candle; replay is client-side |
-| Swing Lab | `web/lab.html` | `/api/lab/swing`, `/api/lab/summary`, `/api/lab/trades`, `/api/lab/journal`, `/api/research` | on mount/show; 30 s live badge refresh; charts on demand |
+| Smart Money | `web/smart.html` | `/api/sm/live` (light 4 s, full paths 30 s), `/api/sm/chart`, `/api/sm/quote`, `/api/lab/trades`, `/api/research` | 4 s tape active / 60 s closed; 3 s live candle / 60 s closed; 60 s chart table / 300 s closed; on demand for research |
+| Sector Map | `web/sector.html` | `/api/horizon`, `/api/sector`, `/api/stock`, `/api/tick`, `/api/chart`, `/api/search`, `/api/research` | 1 s `/api/tick` active / 60 s closed for on-screen symbols; 30 s full reload / 300 s closed; 3 s chart candle / 60 s closed; replay is client-side |
+| Swing Lab | `web/lab.html` | `/api/lab/swing`, `/api/lab/summary`, `/api/lab/trades`, `/api/lab/journal`, `/api/research` | on mount/show; 30 s live badge active / 300 s closed; charts on demand |
+
+`/api/market`, `/api/tick` and `/api/sm/live` all include an additive `active`
+boolean, so a part can choose its cadence from the same response it already
+fetches and also works standalone without the shell.
 
 Rendering technologies:
 
@@ -232,10 +246,11 @@ Key behaviors:
   archive CSV `fo_mktlots.csv` (excluding index rows), and only as a last resort
   the 497-stock classification file.
 - **Prices** come from Yahoo's batch spark endpoint (20 symbols per call,
-  1-minute closes). Indices refresh every 4 s; stocks every 12 s while live
-  (60 s if throttled, 300 s when closed).
+  1-minute closes). While `is_active()` is true the loop wakes every 4 s and
+  cycles stocks every 12 s (60 s if throttled); outside the session it makes no
+  price calls at all and holds the last snapshot.
 - **NSE metadata** (official open/high/low/value/free-float) refreshes every
-  5 minutes while live, every 30 minutes when closed.
+  5 minutes while active; the F&O list refreshes once a day when inactive.
 - **Daily levels** (previous day high/low, normal range) load once per day.
 - **5-minute bars** are built from the 1-minute closes and fed to `smc.read`.
 - `snapshot(paths=False)` omits the minute-by-minute path arrays to keep the
@@ -423,18 +438,22 @@ from Google and `lightweight-charts` from unpkg.
 
 ## 8. Background loops and cadence
 
-| Engine | Loop | Live cadence | Closed cadence |
+| Engine | Loop | Active (09:00–15:45) | Inactive |
 |---|---|---|---|
-| `sm.feed` | tape cycle | ~4 s; stocks 12 s; structure 60 s; NSE metadata 300 s | stocks 300 s; NSE metadata 1800 s |
-| `sx.live` | sector state | 5 s loop; indices/watch 30 s; members hourly | 30 s loop; indices/watch 300 s |
+| `sm.feed` | tape cycle | 4 s loop; stocks 12 s; structure 60 s; NSE metadata 300 s | no price calls; cold-start fill only; F&O list once a day; 60 s idle sleep |
+| `sx.live` | sector state | 5 s loop; indices/watch 30 s; members hourly | no price calls; cold-start fill only; members once a day; 60 s idle sleep |
 | `sx.universe` slow loop | classification + history | hourly check; stocks refresh weekly; history builds once/day | same |
-| `lab.live` | paper tick / history | 60 s; paper tick 09:15–15:35; history extension after 16:00 | 60 s |
-| `lab.swing_live` | swing scan | 300 s loop; scan after 16:00 | 300 s |
-| news warmer | sector headlines | every 600 s | every 600 s |
-| shell | market clock/pill | `/api/market` every 30 s | every 30 s |
+| `lab.live` | paper tick / history | 60 s; paper tick 09:15–15:35; history extension after 16:00 | 300 s |
+| `lab.swing_live` | swing scan | 300 s loop; scan after 16:00 | 900 s |
+| news warmer | sector headlines | every 600 s | every 1800 s |
+| shell | market clock/pill | `/api/market` every 30 s | every 60 s |
 
-Market status comes from `sx/market.py` (IST, weekdays, holiday file). Cadences
-slow down automatically when the market is closed.
+"Active" is `sx.market.is_active()`: the 09:15–15:30 session plus a 15-minute
+buffer on each side (09:00–15:45 IST, trading days only). `is_open()` remains
+the strict 09:15–15:30 session used for labels. Market status comes from
+`sx/market.py` (IST, weekdays, holiday file). While inactive, engines keep the
+last close in memory and only fill empty state on a cold start (retried every
+5 minutes).
 
 ---
 
@@ -488,7 +507,7 @@ the live DOM.
 | Yahoo 429 | `spark()` sets `slow_until` (2 minutes for `sx`, similar for `sm`) and skips fast refreshes; polling slows. |
 | Yahoo missing an index | Sector move falls back to the median of its members' daily moves; last level falls back to the cached daily close. |
 | NSE metadata missing at boot | `fno_list()` falls back to `data/fno_meta.json` → archive CSV → classification keys. The app still shows ~218 stocks. |
-| Market closed | Engines keep last values; cadences lengthen; the UI shows "Market closed". |
+| Market closed (or weekend/holiday) | `is_active()` is false: engines make no price calls, keep the last close, and only do daily maintenance; browser polls fall back to 60 s; the UI shows "Market closed". |
 | Cold start with no network | Cached JSON/pickles still serve Smart Money names, classification, news and lab summaries; live prices appear when requests succeed. |
 | One part misbehaves | Parts are isolated in shadow roots and their own script scope; the shell shows a boot error only if the part cannot be mounted. |
 | Hidden page | `ACTIVE=false` gates all intervals and animation loops; no API traffic from that page. |
@@ -641,11 +660,11 @@ for any new provider.
 3. Smart Money calls `/api/sm/live?paths=0`, renders the three index cards and
    the 218-stock tape from the latest `sm.feed.STATE` snapshot.
 4. User opens a stock chart → `/api/sm/chart?sym=...&tf=5m`, then a 3-second
-   quote poll updates the last candle.
+   quote poll updates the last candle (60 s when the session is inactive).
 5. User clicks **Sector Map** → shell saves Smart Money's scroll, calls
    `smart.hide()` (timers stop), mounts/reveals `sector.html` on first visit,
    sets the hash to `#/sectors`, and Sector Map starts its 1-second `/api/tick`
-   poll plus its 30-second full reload.
+   poll (60 s when inactive) plus its 30-second full reload (300 s when inactive).
 6. User drills into `#/sectors/Bank` → same part re-renders the sector panel and
    heatmap; news cards are unchanged.
 7. User switches to **Swing Lab** → Sector Map pauses; Lab reads

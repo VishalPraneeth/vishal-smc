@@ -416,7 +416,8 @@ def tick(syms):
     out = {s: {"ltp": r2(L.price(s).get("ltp")), "pct": r2(L.price(s).get("pct"))} for s in syms}
     ix = {s["name"]: {"v": r2(L.index_value(s["index"]).get("pct")), "last": L.index_value(s["index"]).get("last")} for s in U.SECTORS}
     n = L.index_value("NIFTY 50")
-    return {"stocks": out, "sectors": ix, "nifty": {"v": r2(n.get("pct")), "last": n.get("last")}, "time": L.S["time"], "market": M.market_status()}
+    return {"stocks": out, "sectors": ix, "nifty": {"v": r2(n.get("pct")), "last": n.get("last")}, "time": L.S["time"],
+            "market": M.market_status(), "active": M.is_active()}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -509,7 +510,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"ready": bool(L.S["indices"]) and bool(U.U["cls"]), "progress": U.U["progress"], "time": L.S["time"],
                                        "classified": len(U.U["cls"]), "history": len(U.U["hist"])})
             if u.path == "/api/market":
-                return self.send_json({"open": M.is_open(), "time": M.now_ist().isoformat(timespec="seconds")})
+                return self.send_json({"open": M.is_open(), "active": M.is_active(),
+                                       "time": M.now_ist().isoformat(timespec="seconds")})
             if u.path == "/api/horizon":
                 return self.send_json(horizon(q.get("range", "today")))
             if u.path == "/api/sector":
@@ -565,7 +567,9 @@ def boot():
                 _C["mk"] = (time.time(), N.market())
             except Exception as e:
                 log(f"news: {e}")
-            time.sleep(600)
+            # Overnight news moves slowly; keep the daytime refresh at 10 min
+            # and back off to 30 min when the market is quiet.
+            time.sleep(600 if M.is_active() else 1800)
     threading.Thread(target=warm, daemon=True).start()
 
 

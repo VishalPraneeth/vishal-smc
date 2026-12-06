@@ -207,4 +207,4 @@ def run(log=print):
                 log("history extended")
         except Exception as e:
             log(f"lab loop error: {e}")
-        time.sleep(60)
+        time.sleep(60 if M.is_active() else 300)

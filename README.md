@@ -67,7 +67,9 @@ To refresh the history and re-run the backtest, run `install.bat` (Windows) or `
 `web/index.html` is a small app shell around the three pages: a sidebar on desktop, a compact icon rail on
 tablets, and a top bar with bottom tabs on phones. Pages are loaded on first visit and then kept alive in the
 background, so search text, scroll position and open state survive a switch; the hidden page's polling is
-paused and resumes with one refresh when you return.
+paused and resumes with one refresh when you return. Outside the session (with a 15-minute buffer before the
+open and after the close) every page drops to a slow poll and the server stops calling NSE/Yahoo, so a
+weekend or holiday does not keep the market APIs busy.
 
 | Route | Page |
 |---|---|
