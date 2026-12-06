@@ -19,6 +19,7 @@ from sm import feed as F
 from sx import live as L
 from sx import market as M
 from sx import news as N
+from sx import pivots as PV
 from sx import smc
 from sx import universe as U
 from lab import live as LV
@@ -408,7 +409,7 @@ def chart(sym, tf):
     m = d["meta"]
     return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"), "time": m.get("regularMarketTime"),
             "candles": [{"time": int(t.timestamp()), "open": r.open, "high": r.high, "low": r.low, "close": r.close, "volume": r.volume} for t, r in df.iterrows()],
-            "read": rd}
+            "read": rd, "pivots": PV.both(sym, yahoo=y, daily=df if tf == "1d" else None)}
 
 
 def tick(syms):

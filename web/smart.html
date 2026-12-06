@@ -178,7 +178,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 <div id="tip"></div>
 <div id="modal"><div class="box" id="mbox">
   <div class="mh"><div><h2 id="mname"></h2><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><button id="mx">✕</button></div>
-  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="matr" title="Supertrend (ATR 14) — multiplier"></select></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="matr" title="Supertrend (ATR 14) — multiplier"></select></span><span class="tctl"><select id="mpiv" title="Floor pivots — previous completed session or week"><option value="off">Pivots off</option><option value="daily" selected>Pivots · Daily</option><option value="weekly">Pivots · Weekly</option></select></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
   <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
   <div class="note">Scroll or pinch to zoom · drag to move · switch each layer above · the last candle updates live every 3 seconds.</div>
 </div></div>
@@ -640,6 +640,7 @@ function liveCandlePoll() {
   lastCandle = Date.now(); liveCandle();
 }
 const LAY = {ob: true, fvg: false, structure: true, liquidity: true, vwap: true};
+let PIV = "daily";               // pivot timeframe: off / daily / weekly (daily is the default)
 const IST_TZ = "Asia/Kolkata";
 function istTick(t, type) {     // time-axis labels in IST (Lightweight Charts' default formatter prints UTC)
   if (typeof t !== "number") return null;
@@ -715,6 +716,7 @@ $("matr").innerHTML = ATR_MULTS.map(([k, l]) => `<option value="${k}"${k === MAT
 $("matr").onchange = e => { MATR = e.target.value; atrDraw(); };
 $("mtfs").onclick = e => { if (e.target.dataset.tf) { MTF = e.target.dataset.tf; loadChart(); } };
 $("mlay").onclick = e => { const k = e.target.dataset.l; if (k) { LAY[k] = !LAY[k]; bar(); layers(); if (k === "trades") tload(); } };
+$("mpiv").onchange = e => { PIV = e.target.value; pivotsDraw(); pivotsPanelTick(); };
 async function loadChart() {
   bar();
   const s = BY[MSYM], ix = D && D.indices[MSYM];
@@ -741,7 +743,7 @@ async function loadChart() {
   MS.setData(d.candles.map(({volume, ...c}) => c));
   MS.priceScale().applyOptions({autoScale: true}); MC.priceScale("right").applyOptions({autoScale: true});
   const n = d.candles.length; MC.timeScale().setVisibleLogicalRange({from: Math.max(0, n - ({"1m": 220, "5m": 150, "15m": 130, "60m": 120, "1d": 200}[MTF])), to: n + 6});
-  price(d.ltp, d.prev); layers(); levels(); atrDraw(); tload(); rload();
+  price(d.ltp, d.prev); layers(); levels(); atrDraw(); tload(); rload(); pivotsDraw();
 }
 function price(ltp, prev) { if (ltp == null) return; const p = prev ? (ltp / prev - 1) * 100 : null; $("mprice").innerHTML = `₹${Number(ltp).toLocaleString("en-IN", {minimumFractionDigits: 2})} · <span class="${p >= 0 ? "up" : "down"}">${pc(p)}</span>`; }
 function candleTick(ltp, time, prev) { liveCandle({ltp, time, prev}); }
@@ -756,7 +758,7 @@ async function liveCandle(given) {
     else { const sec = {"1m": 60, "5m": 300, "15m": 900, "60m": 3600}[MTF], off = 13500 % sec; t = Math.floor((q.time - off) / sec) * sec + off; }
     if (t > last.time) MD.candles.push({time: t, open: q.ltp, high: q.ltp, low: q.ltp, close: q.ltp});
     else { last.high = Math.max(last.high, q.ltp); last.low = Math.min(last.low, q.ltp); last.close = q.ltp; }
-    const c = MD.candles.at(-1); MS.update({time: c.time, open: c.open, high: c.high, low: c.low, close: c.close}); atrTick(); price(q.ltp, q.prev);
+    const c = MD.candles.at(-1); MS.update({time: c.time, open: c.open, high: c.high, low: c.low, close: c.close}); atrTick(); price(q.ltp, q.prev); MD.ltp = q.ltp; pivotsPanelTick();
   } catch (e) {}
 }
 let PL = [];
@@ -768,6 +770,39 @@ function layers() {
   const lq = r.liquidity || {};
   if (LAY.liquidity) [["pdh", "PDH", "#c05621"], ["pdl", "PDL", "#c05621"], ["or_hi", "Opening range", "#6b7385"], ["or_lo", "", "#6b7385"]].forEach(([k, t, c]) => { if (lq[k] != null) PL.push(MS.createPriceLine({price: lq[k], color: c, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: t})); });
 }
+const PIV_COLOR = {P: "#3b5bdb", R1: "#d6455d", R2: "#d6455d", S1: "#2f9e5f", S2: "#2f9e5f"};
+let PPL = [];
+function pivotsDraw() {
+  if (!MS) return;
+  PPL.forEach(l => MS.removePriceLine(l)); PPL = [];
+  if (PIV === "off" || !MD) return;
+  const p = (MD.pivots || {})[PIV];
+  if (!p || !p.available || !p.levels) return;
+  const seen = [];
+  Object.entries(p.levels).forEach(([k, v]) => {
+    if (v == null || !isFinite(v)) return;
+    if (seen.some(x => Math.abs(x - v) < Math.abs(v) * 0.0005)) return;   // don't draw coincident levels twice
+    seen.push(v);
+    PPL.push(MS.createPriceLine({price: v, color: PIV_COLOR[k] || "#6b7385", lineWidth: k === "P" ? 2 : 1,
+      lineStyle: k === "P" ? 0 : 2, axisLabelVisible: true, title: k}));
+  });
+}
+function pivotPanel() {
+  if (PIV === "off") return "";
+  const p = MD && MD.pivots ? MD.pivots[PIV] : null;
+  if (!p) return `<h4>PIVOTS · ${PIV.toUpperCase()}</h4><div class="muted">not available</div>`;
+  const basis = p.basis ? (p.kind === "weekly" ? `week ${p.basis.from}–${p.basis.to}` : p.basis.date) : "";
+  if (!p.available || !p.levels) return `<h4>PIVOTS · ${PIV.toUpperCase()}</h4><div class="muted">${esc(p.reason || "not available")}</div>`;
+  const px = MD.ltp, fmt = v => Number(v).toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const rows = Object.entries(p.levels).filter(([k, v]) => v != null && isFinite(v)).map(([k, v]) => {
+    const pts = px != null ? v - px : null, pct = px ? pts / px * 100 : null;
+    const color = k === "P" ? "#3b5bdb" : k[0] === "R" ? "#d6455d" : "#2f9e5f";
+    const dist = pts == null || pct == null ? "" : `<span class="muted">${pts >= 0 ? "+" : ""}${pts.toFixed(2)} pts · ${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%</span>`;
+    return `<div><span style="font-weight:700;color:${color}">${k}</span> ${fmt(v)} ${dist}</div>`;
+  }).join("");
+  return `<h4>PIVOTS · ${p.kind.toUpperCase()} <span class="muted" style="letter-spacing:0">${basis}</span></h4>${rows}`;
+}
+function pivotsPanelTick() { const el = $("piv"); if (el) el.innerHTML = pivotPanel(); }
 function over() {
   const cv = $("mo"), w = $("mcw"), dpr = devicePixelRatio || 1, W = w.clientWidth, Hh = w.clientHeight;
   if (cv.width !== W * dpr || cv.height !== Hh * dpr) { cv.width = W * dpr; cv.height = Hh * dpr; cv.style.width = W + "px"; cv.style.height = Hh + "px"; }
@@ -785,13 +820,13 @@ function over() {
   requestAnimationFrame(over);
 }
 function levels() {
-  const r = MD.read; if (!r) { $("mlv").innerHTML = '<div class="muted">Not enough bars for a read.</div>'; $("mev").innerHTML = ""; return; }
+  const r = MD.read; if (!r) { $("mlv").innerHTML = '<div class="muted">Not enough bars for a read.</div>' + `<div id="piv">${pivotPanel()}</div>`; $("mev").innerHTML = ""; return; }
   const st = r.structure.last, lq = r.liquidity || {};
   const z = zs => zs.length ? zs.map(q => `<div>${q.dir > 0 ? "Bull" : "Bear"} ${q.lo}–${q.hi} <span class="muted">· ${q.tested != null ? (q.tested ? "tested" : "price hasn't come back yet") : q.status} · ${Math.abs(q.dist_pct)}% ${q.dist_pct < 0 ? "below" : q.dist_pct > 0 ? "above" : "at price"}</span></div>`).join("") : '<div class="muted">none open</div>';
   $("mlv").innerHTML = `<h4>STRUCTURE</h4>${st ? `<div class="${st.dir === "bull" ? "up" : "down"}"><b>${st.type} ${st.dir === "bull" ? "up" : "down"} · ${st.time}</b></div><div class="muted">Closed ${st.dir === "bull" ? "above" : "below"} the ${st.level} swing ${st.dir === "bull" ? "high" : "low"} · ${r.structure.breaks_today} break${r.structure.breaks_today === 1 ? "" : "s"} today</div>` : '<div class="muted">no break yet</div>'}
     <h4>ZONES · ORDER BLOCKS</h4>${z(r.order_blocks)}<h4>ZONES · FAIR VALUE GAPS</h4>${z(r.fvgs)}
     <h4>LIQUIDITY</h4>${lq.pdh != null ? `<div>PDH ${lq.pdh} · PDL ${lq.pdl}</div>` : ""}<div class="muted">${lq.swept && lq.swept.length ? "Swept today: " + lq.swept.join(", ") : "Not swept today"}</div>${lq.or_hi != null ? `<div>Opening range ${lq.or_lo}–${lq.or_hi}</div>` : ""}
-    <h4>ORDER FLOW</h4>${r.buyers_pct != null ? `<div>Buyers ${r.buyers_pct}% <span class="muted">(volume on up candles today)</span></div>` : '<div class="muted">no volume for an index</div>'}${r.vwap ? `<div>VWAP ${r.vwap} · price ${r.price > r.vwap ? "above" : "below"}</div>` : ""}`;
+    <h4>ORDER FLOW</h4>${r.buyers_pct != null ? `<div>Buyers ${r.buyers_pct}% <span class="muted">(volume on up candles today)</span></div>` : '<div class="muted">no volume for an index</div>'}${r.vwap ? `<div>VWAP ${r.vwap} · price ${r.price > r.vwap ? "above" : "below"}</div>` : ""}<div id="piv">${pivotPanel()}</div>`;
   $("mev").innerHTML = '<span style="border:none;padding-left:0" class="muted">TODAY</span>' + (r.events || []).map(e => `<span>${e.time} ${esc(e.text)}</span>`).join("");
 }
 

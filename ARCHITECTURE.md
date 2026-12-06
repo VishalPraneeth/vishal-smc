@@ -200,7 +200,14 @@ Rendering technologies:
 - **SVG** — sector horizon scatter, radial sector map, constituent treemap,
   sparklines.
 - **lightweight-charts** — candle modals (5 m default for stocks, IST labels;
-  FVG layer off by default; Supertrend ATR(14), multiplier default 1.5).
+  FVG layer off by default; Supertrend ATR(14), multiplier default 1.5; floor
+  pivots off/daily/weekly, daily by default).
+- **Pivot overlays** — one `Pivots` select in each chart modal. Daily levels use
+  the previous completed session; weekly levels use the previous completed
+  week. P is a blue solid line, resistance red dashed, support green dashed.
+  The right panel lists the five levels with distance from the last price in
+  points and percent. Coincident levels are drawn once. Levels are additive
+  fields in the chart response and do not change the candle payload.
 - **Tailwind utilities** — layout/mobile helpers in `web/tw.css`, built from
   `web/src/tw.css`.
 
@@ -264,6 +271,7 @@ Key behaviors:
 | `sx/universe.py` | The 20 map sectors, Nifty 500 list, NSE classification, one year of daily bars, stats, sector series |
 | `sx/news.py` | Compatibility facade over the top-level `news/` engine (multi-source free RSS, multi-label tags, dedup, 15-minute cache) |
 | `sx/smc.py`, `sx/structure.py` | Same chart-structure logic as `sm/`, used for sector/stock chart modals |
+| `sx/pivots.py` | Floor pivots (P, R1, R2, S1, S2) from the last completed IST session/week, with per-symbol bar and result caches |
 | `sx/market.py` | Same IST/HTTP/cooldown helper as `sm/market.py` |
 
 The sector universe is the 20 hand-curated groups in `sx/universe.py` (IT, Bank,
@@ -405,7 +413,7 @@ All endpoints are `GET` and return JSON. No authentication.
 | Endpoint | Params | Returns |
 |---|---|---|
 | `/api/sm/live` | `paths=0\|1` | time, market status, error count, indices, stocks, derived sectors, bull/bear lists |
-| `/api/sm/chart` | `sym`, `tf` (`1m`,`5m`,`15m`,`60m`,`1d`) | candles, last/prev, SMC read |
+| `/api/sm/chart` | `sym`, `tf` (`1m`,`5m`,`15m`,`60m`,`1d`) | candles, last/prev, SMC read, `pivots: {daily, weekly}` |
 | `/api/sm/quote` | `sym` | last price, timestamp, previous close |
 
 ### Sector Map
@@ -418,7 +426,7 @@ All endpoints are `GET` and return JSON. No authentication.
 | `/api/sector` | `name`, `range` | sector index stats, constituent groups/rows, middle stock, ranks, news |
 | `/api/stock` | `sym` | price/quote, stats, peers, sector comparison, news, chart |
 | `/api/search` | `q` | sectors and matching stocks |
-| `/api/chart` | `sym`, `tf` | candles + SMC read for sector/stock modals |
+| `/api/chart` | `sym`, `tf` | candles + SMC read + `pivots: {daily, weekly}` for sector/stock modals |
 | `/api/tick` | `syms` (≤150, comma-separated) | live price/% for on-screen symbols, sector moves, Nifty |
 
 ### Swing Lab and research
@@ -613,6 +621,7 @@ for any new provider.
 │  ├─ universe.py          20 sectors, Nifty 500, classification, history
 │  ├─ news.py              compatibility facade over news/
 │  ├─ market.py            same clock/HTTP helper
+│  ├─ pivots.py            floor pivots from the last completed session/week
 │  ├─ smc.py / structure.py chart reads for modals
 │
 ├─ news/                   free multi-source news engine

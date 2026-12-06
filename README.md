@@ -56,7 +56,8 @@ To refresh the history and re-run the backtest, run `install.bat` (Windows) or `
   live tiles, and smart-money structure (break of structure, order blocks, fair-value gaps, liquidity sweeps).
 - **Sector Map:** which sectors are beating Nifty today, this week and this month; drill into a sector and its stocks.
 - **Charts:** 1-minute to daily candles with the smart-money layers. Stock charts open on the 5-minute view and show
-  the swing rules' past signals with their stop and target boxes (you can switch this layer off).
+  the swing rules' past signals with their stop and target boxes (you can switch this layer off). A Pivots select adds
+  daily or weekly floor pivots (P, R1, R2, S1, S2) from the last completed session or week, with distances in the panel.
 - **Research note under every stock chart:** what the company does in plain words, results for the last quarters
   (from NSE filings), valuation against its sector, peers, which parts of the economy move it, and a strengths /
   weaknesses list built from the numbers.

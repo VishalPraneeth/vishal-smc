@@ -19,6 +19,7 @@ import pandas as pd
 
 from . import market as M
 from . import smc
+from sx import pivots as PV
 
 SPARK = "https://query2.finance.yahoo.com/v7/finance/spark?symbols={}&range=1d&interval=1m"
 INDICES = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "SENSEX": "^BSESN"}
@@ -317,9 +318,11 @@ def chart(sym, tf="5m"):
             pass
     rd = smc.read(df, 2 if tf in ("1m", "5m") else 3, daily) if len(df) >= 30 else None
     m = d["meta"]
+    pivot_bars = daily if daily is not None else (df if tf == "1d" else None)
     return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"),
             "candles": [{"time": int(t.timestamp()), "open": r.open, "high": r.high, "low": r.low, "close": r.close, "volume": r.volume}
-                        for t, r in df.iterrows()], "read": rd}
+                        for t, r in df.iterrows()], "read": rd,
+            "pivots": PV.both(sym, yahoo=y, daily=pivot_bars)}
 
 
 def run(log=print):
