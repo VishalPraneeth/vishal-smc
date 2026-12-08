@@ -12,7 +12,7 @@ import json
 import threading
 import time
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time as dtime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -302,7 +302,12 @@ def quote(sym):
     return {"ltp": m.get("regularMarketPrice"), "time": m.get("regularMarketTime"), "prev": m.get("chartPreviousClose")}
 
 
-def chart(sym, tf="5m"):
+_HIST = {}
+_HIST_LOCK = threading.Lock()
+
+
+def _frame(sym, tf):
+    """Yahoo OHLCV frame plus its metadata; the one place intraday bars are fetched."""
     rng = {"1m": "5d", "5m": "1mo", "15m": "60d", "60m": "2y", "1d": "5y"}[tf]
     y = INDICES.get(sym, sym if sym.startswith("^") else sym + ".NS")
     d = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y)}?interval={tf}&range={rng}")["chart"]["result"][0]
@@ -310,6 +315,11 @@ def chart(sym, tf="5m"):
     df = pd.DataFrame({k: o[k] for k in ("open", "high", "low", "close", "volume")},
                       index=pd.to_datetime(d["timestamp"], unit="s", utc=True)).dropna(subset=["open", "high", "low", "close"])
     df["volume"] = df["volume"].fillna(0)
+    return df, d["meta"], y
+
+
+def chart(sym, tf="5m"):
+    df, m, y = _frame(sym, tf)
     daily = None
     if tf != "1d":
         try:
@@ -317,12 +327,99 @@ def chart(sym, tf="5m"):
         except Exception:
             pass
     rd = smc.read(df, 2 if tf in ("1m", "5m") else 3, daily) if len(df) >= 30 else None
-    m = d["meta"]
     pivot_bars = daily if daily is not None else (df if tf == "1d" else None)
     return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"),
             "candles": [{"time": int(t.timestamp()), "open": r.open, "high": r.high, "low": r.low, "close": r.close, "volume": r.volume}
                         for t, r in df.iterrows()], "read": rd,
             "pivots": PV.both(sym, yahoo=y, daily=pivot_bars)}
+
+
+def candles(sym, tf="5m", ttl=15, limit=460):
+    """Plain OHLCV for the Market Leaders grid: no structure, pivots or overlays.
+
+    The payload is capped to the last ``limit`` bars (about six 5-minute
+    sessions) and cached for a few seconds so opening eight panels together
+    does not fetch the same symbol twice."""
+    key = (sym, tf, limit)
+    now = time.time()
+    with _HIST_LOCK:
+        hit = _HIST.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+    df, m, _ = _frame(sym, tf)
+    df = df.iloc[-limit:]
+    step = {"1m": 60, "5m": 300, "15m": 900, "60m": 3600}.get(tf)
+    rows = {}
+    for t, r in df.iterrows():
+        ts = int(t.timestamp())
+        if step:
+            ts -= ts % step        # Yahoo's last partial bar can carry the trade's clock time
+        b = rows.get(ts)
+        if b is None:
+            rows[ts] = {"time": ts, "open": round(float(r.open), 2), "high": round(float(r.high), 2),
+                        "low": round(float(r.low), 2), "close": round(float(r.close), 2), "volume": int(r.volume or 0)}
+        else:
+            b["high"] = max(b["high"], round(float(r.high), 2))
+            b["low"] = min(b["low"], round(float(r.low), 2))
+            b["close"] = round(float(r.close), 2)
+            b["volume"] += int(r.volume or 0)
+    bars = [rows[k] for k in sorted(rows)]
+    if tf == "5m" and len(bars) >= 2:
+        last = bars[-1]
+        day = datetime.fromtimestamp(last["time"], M.IST).date()
+        start = datetime.combine(day, dtime(9, 15), tzinfo=M.IST)
+        end = int((start + timedelta(minutes=375)).timestamp())
+        prev_day = datetime.fromtimestamp(bars[-2]["time"], M.IST).date()
+        flat = last["open"] == last["high"] == last["low"] == last["close"]
+        if last["time"] == end and last["volume"] == 0 and flat and prev_day == day:
+            # Yahoo often adds the 15:30 closing-auction print as a flat,
+            # zero-volume bar.  Fold it into the 15:25 candle so the chart ends
+            # on the official close instead of a doji.
+            prev = bars[-2]
+            prev["close"] = last["close"]
+            prev["high"] = max(prev["high"], last["close"])
+            prev["low"] = min(prev["low"], last["close"])
+            bars.pop()
+    res = {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"),
+           "candles": bars}
+    if tf == "5m" and bars:
+        last = bars[-1]["time"]
+        day = datetime.fromtimestamp(last, M.IST).date()
+        start = datetime.combine(day, dtime(9, 15), tzinfo=M.IST)
+        res["session_start"] = int(start.timestamp())
+        res["session_end"] = int((start + timedelta(minutes=375)).timestamp())
+    with _HIST_LOCK:
+        if len(_HIST) > 256:
+            for k in sorted(_HIST, key=lambda k: _HIST[k][0])[:64]:
+                _HIST.pop(k, None)
+        _HIST[key] = (now, res)
+    return res
+
+
+def live_bars(sym):
+    """The current session's 5-minute bars from the shared one-minute feed.
+
+    ``GOT`` is the same Yahoo spark payload ``run`` already polls for every F&O
+    stock; rebuilding eight symbols' bars from it costs no extra request.  This
+    is what keeps the forming candle and new five-minute boundaries fresh
+    between full chart loads.  Volume is not in the spark feed, so it is zero
+    here and comes from the historical candle payload."""
+    g = GOT.get(sym + ".NS")
+    if not g or g.get("closes") is None or not len(g["closes"]):
+        return []
+    nse = STATE["meta"].get(sym) or {}
+    opn = nse.get("open") or float(g["closes"].iloc[0])
+    df = bars5(g["closes"], opn)
+    if df is None or not len(df):
+        return []
+    today = M.now_ist().date()
+    out = []
+    for t, r in df.iterrows():
+        if t.tz_convert(M.IST).date() != today:
+            continue
+        out.append({"time": int(t.timestamp()), "open": round(float(r.open), 2), "high": round(float(r.high), 2),
+                    "low": round(float(r.low), 2), "close": round(float(r.close), 2), "volume": 0})
+    return out
 
 
 def run(log=print):

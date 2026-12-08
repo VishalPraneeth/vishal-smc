@@ -2,7 +2,7 @@
 
 A single-user NSE dashboard that runs on your own computer and opens at
 `http://localhost:8810`. It has no database, no cloud service, no login and no
-build step for the Python side: a small HTTP server serves four HTML files and a
+build step for the Python side: a small HTTP server serves five HTML files and a
 set of JSON APIs, while background Python threads keep the market state warm.
 
 This document describes how the pieces fit together, where data comes from,
@@ -189,6 +189,7 @@ globals (`window.go`, `window.openChart`, `window.labShow`, `window.__parts`).
 | Smart Money | `web/smart.html` | `/api/sm/live` (light 4 s, full paths 30 s), `/api/sm/chart`, `/api/sm/quote`, `/api/lab/trades`, `/api/research` | 4 s tape active / 60 s closed; 3 s live candle / 60 s closed; 60 s chart table / 300 s closed; on demand for research |
 | Sector Map | `web/sector.html` | `/api/horizon`, `/api/sector`, `/api/stock`, `/api/tick`, `/api/chart`, `/api/search`, `/api/research` | 1 s `/api/tick` active / 60 s closed for on-screen symbols; 30 s full reload / 300 s closed; 3 s chart candle / 60 s closed; replay is client-side |
 | Swing Lab | `web/lab.html` | `/api/lab/swing`, `/api/lab/summary`, `/api/lab/trades`, `/api/lab/journal`, `/api/research` | on mount/show; 30 s live badge active / 300 s closed; charts on demand |
+| Market Leaders | `web/leaders.html` | `/api/leaders/state`, `/api/leaders/config`, `/api/leaders/pin`, `/api/leaders/reset`, `/api/leaders/candles`, `/api/leaders/bars` | 4 s state + forming bars active / 30 s closed; full 5 m history every 120 s active; charts on demand |
 
 `/api/market`, `/api/tick` and `/api/sm/live` all include an additive `active`
 boolean, so a part can choose its cadence from the same response it already
@@ -202,6 +203,12 @@ Rendering technologies:
 - **lightweight-charts** — candle modals (5 m default for stocks, IST labels;
   FVG layer off by default; Supertrend ATR(14), multiplier default 1.5; floor
   pivots off/daily/weekly, daily by default).
+- **Market Leaders grid** — eight independent lightweight-charts panels (4×2 on
+  desktop, 2 columns on tablet, 1 on phone), each a plain 5 m candlestick series
+  plus a volume histogram and nothing else (no EMA/SMA/RSI/MACD/VWAP/Supertrend/
+  Bollinger/order blocks/FVG/structure/liquidity/pivots). Panels share one
+  visible time range and a synchronized crosshair but keep independent price
+  scales; expand/restore reflows in place without rebuilding the chart.
 - **Pivot overlays** — one `Pivots` select in each chart modal. Daily levels use
   the previous completed session; weekly levels use the previous completed
   week. P is a blue solid line, resistance red dashed, support green dashed.
@@ -222,7 +229,7 @@ keeps a readable fixed-width SVG inside a horizontally scrollable wrapper.
 ### 5.1 `app.py` — HTTP layer and view models
 
 - Serves `web/` as static files (`/`, `/smart.html`, `/sector.html`, `/lab.html`,
-  `/tw.css`).
+  `/leaders.html`, `/tw.css`).
 - Dispatches `/api/*` routes to engine functions.
 - Builds the response models: `horizon()`, `sector_view()`, `stock_view()`,
   `stock_row()`, `tick()`, `search()`, `chart()`.
@@ -339,6 +346,46 @@ The Lab is intentionally compute-on-your-own-machine: `install.bat` / `install.s
 runs `python -m lab.setup`, which downloads history and runs the backtests. The
 server only reads the resulting summaries/trades.
 
+### 5.5 `leaders/` — Market Leaders watchlist
+
+The Market Leaders page does not rank anything itself. It consumes the existing
+`sm.feed` bull/bear ranking and turns it into a stable eight-slot watchlist.
+
+| Module | Responsibility |
+|---|---|
+| `leaders/watchlist.py` | Pure, thread-safe watchlist engine: config, pins, stability streaks, reconciliation, session roll, JSON persistence |
+| `leaders/service.py` | Adapter: reads `sm.feed.STATE`, builds `/api/leaders/*` payloads, freshness, candle/live-bar glue |
+
+Selection rules:
+
+- **Bullish** candidates are the stocks `sm.feed` already flags `bull` (displaced
+  above the open), **bearish** the `bear` set (below the open); order is the
+  feed's own rank. No second score is computed.
+- Bullish and bearish allocations are independent (0–8) with `bull + bear ≤ 8`;
+  unused slots render as empty panels. Both counts, the stability threshold
+  (1–6, default 2) and the "keep pins next session" flag persist in
+  `data/leaders.json` and survive reloads.
+- **Pins never move and never leave**, even when the stock drops out of the
+  ranking or flips side; a pinned stock counts toward its direction's allocation
+  but is retained as a quota exception, and the whole watchlist is still capped
+  at eight.
+- **Unpinned incumbents** stay while they remain inside their direction's
+  allocation. A challenger replaces one only after it has held an allocation
+  place for `stability` consecutive evaluations **and** has a strictly better
+  rank. Empty slots fill at once without waiting for a streak.
+- A **new NSE session** (IST date roll, holidays/session boundaries respected via
+  `sm.market`) clears temporary pins, re-picks the watchlist and keeps the saved
+  preferences. Pins survive the roll only when persistence is enabled.
+- A **cold start** (feed has no stock rows yet) keeps the persisted watchlist
+  instead of treating "no ranking" as "empty ranking".
+
+Charts read `sm.feed.candles()` for cached 5 m history (timestamps snapped to
+5-minute boundaries, last ~460 bars) and `sm.feed.live_bars()` for the forming
+candle rebuilt from the one-minute spark feed the app already polls. No extra
+market-data connection or WebSocket is opened. Each slot's LIVE/STALE state uses
+the feed age plus the per-symbol quote age (≤180 s); stale quotes are never
+labelled LIVE.
+
 ---
 
 ## 6. Data flows
@@ -439,8 +486,21 @@ All endpoints are `GET` and return JSON. No authentication.
 | `/api/lab/journal` | — | paper-trade journal |
 | `/api/research` | `sym`, `fresh=1` | company research note |
 
-Static: `/`, `/smart.html`, `/sector.html`, `/lab.html`, `/tw.css`, plus fonts
-from Google and `lightweight-charts` from unpkg.
+### Market Leaders
+
+All six are `GET` (mutations included) to match the server's GET-only handler.
+
+| Endpoint | Params | Returns |
+|---|---|---|
+| `/api/leaders/state` | — | session, config, 8 slots (dir/idx/sym/pinned/ltp/pct/rank/status/quote_age), counts, ranked totals, market/freshness metadata |
+| `/api/leaders/config` | `bull`, `bear`, `stability`, `persist` | applies a new allocation/threshold, reconciles and returns the full state |
+| `/api/leaders/pin` | `sym`, `pinned=0\|1` | toggles a pin for a stock already in the watchlist, reconciles, returns state |
+| `/api/leaders/reset` | — | clears temporary pins, re-picks, returns state |
+| `/api/leaders/candles` | `sym` | plain 5 m OHLCV (≤460 bars) + `session_start`/`session_end`, last/prev, market status |
+| `/api/leaders/bars` | `syms` (comma-separated), `since` | current-session 5 m bars rebuilt from the shared spark feed, per symbol |
+
+Static: `/`, `/smart.html`, `/sector.html`, `/lab.html`, `/leaders.html`,
+`/tw.css`, plus fonts from Google and `lightweight-charts` from unpkg.
 
 ---
 
@@ -455,6 +515,11 @@ from Google and `lightweight-charts` from unpkg.
 | `lab.swing_live` | swing scan | 300 s loop; scan after 16:00 | 900 s |
 | news warmer | sector headlines | every 600 s | every 1800 s |
 | shell | market clock/pill | `/api/market` every 30 s | every 60 s |
+| leaders (client) | state + forming bars | 4 s while the session is active | 30 s |
+
+Market Leaders has no background thread of its own: the browser polls the
+read-only endpoints, and each request reconciles at most once per new
+`sm.feed` cycle, so it never blocks or duplicates the ranking loop.
 
 "Active" is `sx.market.is_active()`: the 09:15–15:30 session plus a 15-minute
 buffer on each side (09:00–15:45 IST, trading days only). `is_open()` remains
@@ -476,6 +541,7 @@ last close in memory and only fill empty state on a cold start (retried every
 | `sx.universe` | `U` (`list`, `cls`, `hist`, `progress`) | written by the slow loop, read by views |
 | `app` | `_C` TTL cache | request threads |
 | `lab.*` | summary/trade caches | rebuilt periodically |
+| `leaders.service` | watchlist (config/slots/pins/streaks/session) | `Watchlist.lock`; one reconcile per feed cycle |
 
 Live state is intentionally memory-first. A restart loses the last few minutes
 until the engines refill, but all durable data is on disk.
@@ -495,6 +561,7 @@ until the engines refill, but all durable data is on disk.
 | `lab_summary.json` | Strategy Lab report (built by `python -m lab.report`) |
 | `paper_journal.json` | Paper-trade journal |
 | `research/*.json` | Per-stock research notes (12 h cache) |
+| `leaders.json` | Market Leaders config, eight-slot watchlist, pins, streaks, session date (gitignored) |
 
 The working tree also has `docs/` screenshots and the Tailwind source/build
 files (`web/src/tw.css`, `web/tw.css`, `package.json`, `tailwind.config.js`).

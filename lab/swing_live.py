@@ -2,6 +2,7 @@
 positions, refreshed after each close; plus the research summary for the Lab panel."""
 import json
 import time
+import traceback
 
 import numpy as np
 import pandas as pd
@@ -234,5 +235,5 @@ def run(log=print):
                 last = key
                 scan(log)
         except Exception as e:
-            log(f"swing scan error: {e}")
+            log(f"swing scan error: {e}\n{traceback.format_exc()}")
         time.sleep(300 if M.is_active() else 900)

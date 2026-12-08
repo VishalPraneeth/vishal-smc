@@ -7,6 +7,7 @@ import json
 import socket
 import threading
 import time
+import traceback
 import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,6 +27,7 @@ from lab import live as LV
 from lab import swing_live as SW
 from lab import research as RS
 from lab.strategies import STRATEGIES
+from leaders import service as ML
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8810
@@ -483,6 +485,42 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(F.chart(q.get("sym", "NIFTY").upper(), q.get("tf", "5m")))
             if u.path == "/api/sm/quote":
                 return self.send_json(F.quote(q.get("sym", "NIFTY").upper()))
+            # Market Leaders (ranks + shared feed, no separate data connection)
+            if u.path == "/api/leaders/state":
+                return self.send_json(ML.payload())
+            if u.path == "/api/leaders/config":
+                kw = {}
+                for key in ("bull", "bear", "stability"):
+                    if q.get(key) not in (None, ""):
+                        kw[key] = q[key]
+                if q.get("persist") not in (None, ""):
+                    kw["persist_pins"] = q.get("persist")
+                try:
+                    ML.configure(**kw)
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                return self.send_json(ML.payload())
+            if u.path == "/api/leaders/pin":
+                sym = q.get("sym", "").upper()
+                if not sym:
+                    return self.send_json({"error": "sym is required"}, 400)
+                if not ML.pin(sym, q.get("pinned", "1") != "0"):
+                    return self.send_json({"error": "stock is not in the watchlist"}, 404)
+                return self.send_json(ML.payload())
+            if u.path == "/api/leaders/reset":
+                ML.reset()
+                return self.send_json(ML.payload())
+            if u.path == "/api/leaders/candles":
+                try:
+                    return self.send_json(ML.candles(q.get("sym")))
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
+            if u.path == "/api/leaders/bars":
+                try:
+                    since = int(q.get("since") or 0)
+                except ValueError:
+                    since = 0
+                return self.send_json(ML.bars((q.get("syms") or "").split(","), since))
             # Research note under the stock chart
             if u.path == "/api/research":
                 sym = q.get("sym", "").upper()
@@ -557,7 +595,7 @@ def boot():
                 U.build_classification(log)
                 U.build_history(log)
             except Exception as e:
-                log(f"universe: {e}")
+                log(f"universe: {e}\n{traceback.format_exc()}")
             time.sleep(3600)
     threading.Thread(target=slow, daemon=True).start()
 
@@ -585,12 +623,42 @@ def port_in_use(host="127.0.0.1", port=PORT):
         return s.connect_ex((host, port)) == 0
 
 
+def check_cache_compat():
+    """Fail early when the runtime pandas cannot read the cached pickles.
+
+    Pickled dataframes are tied to the pandas major that wrote them: pandas 2
+    cannot load the StringDtype-backed frames pandas 3 saves. It raises a bare
+    ``NotImplementedError`` whose message is just the column index, which shows
+    up in the logs as e.g. ``swing scan error: (<StringDtype ...>,
+    array(['open', ...]))`` from every background thread. Detect that here and
+    point at the project virtualenv instead."""
+    import pandas as pd
+
+    probes = [ROOT / "data" / "bars" / "1d" / "NIFTY.pkl"]
+    hist = sorted((ROOT / "data" / "history").glob("*.pkl"))
+    probes += hist[-1:]
+    for p in probes:
+        if not p.exists():
+            continue
+        try:
+            pd.read_pickle(p)
+        except NotImplementedError:
+            print(f"A data cache was written by a newer pandas than this interpreter ({pd.__version__}):", flush=True)
+            print(f"  {p}", flush=True)
+            print("Start the dashboard with the project's virtualenv instead:", flush=True)
+            print(r"  .venv\Scripts\python -u app.py    (or run.bat)", flush=True)
+            raise SystemExit(1)
+        except Exception:
+            continue
+
+
 if __name__ == "__main__":
     if port_in_use():
         print(f"Another copy is already running on http://localhost:{PORT}", flush=True)
         print(f"Find it with:  netstat -ano | findstr :{PORT}", flush=True)
         print("Stop it with:  taskkill /PID <pid> /F", flush=True)
         raise SystemExit(1)
+    check_cache_compat()
     # Reserve the port before the slow boot so a second copy cannot slip in.
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     boot()

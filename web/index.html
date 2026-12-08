@@ -105,6 +105,7 @@ button{font:inherit}
     <a href="#/smart" data-nav="smart" title="Smart Money"><svg viewBox="0 0 24 24"><path d="M3 12h3l2-7 4 14 2-7h5"/></svg><span class="lbl">Smart Money</span></a>
     <a href="#/sectors" data-nav="sectors" title="Sector Map"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span class="lbl">Sector Map</span></a>
     <a href="#/lab" data-nav="lab" title="Swing Lab"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg><span class="lbl">Swing Lab</span></a>
+    <a href="#/leaders" data-nav="leaders" title="Market Leaders"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="lbl">Market Leaders</span></a>
   </nav>
   <div class="sb-foot">
     <div class="mkt"><span class="pdot" id="mdot"></span><span id="mtxt">Market –</span></div>
@@ -124,12 +125,14 @@ button{font:inherit}
   <div class="host" id="smart-host"></div>
   <div class="host" id="sector-host"></div>
   <div class="host" id="lab-host"></div>
+  <div class="host" id="leaders-host"></div>
 </main>
 
 <nav id="tabs">
   <a href="#/smart" data-nav="smart"><svg viewBox="0 0 24 24"><path d="M3 12h3l2-7 4 14 2-7h5"/></svg>Smart Money</a>
   <a href="#/sectors" data-nav="sectors"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>Sector Map</a>
   <a href="#/lab" data-nav="lab"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg>Swing Lab</a>
+  <a href="#/leaders" data-nav="leaders"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Leaders</a>
 </nav>
 
 <script>
@@ -137,9 +140,9 @@ window.__shell = true;                     // the parts know they live inside a 
 // Shared session state: the parts read window.MKT and can listen for the "market"
 // event.  active is null until the first /api/market reply (optimistic start).
 window.MKT = {open: false, active: null};
-const NAV = {smart: "Smart Money", sectors: "Sector Map", lab: "Swing Lab"};
-const URLS = {smart: "/smart.html", sectors: "/sector.html", lab: "/lab.html"};
-const HOSTS = {smart: "smart-host", sectors: "sector-host", lab: "lab-host"};
+const NAV = {smart: "Smart Money", sectors: "Sector Map", lab: "Swing Lab", leaders: "Market Leaders"};
+const URLS = {smart: "/smart.html", sectors: "/sector.html", lab: "/lab.html", leaders: "/leaders.html"};
+const HOSTS = {smart: "smart-host", sectors: "sector-host", lab: "lab-host", leaders: "leaders-host"};
 const mounted = {}, scrollPos = {};
 let active = null, navToken = 0;
 
@@ -176,6 +179,7 @@ function pageOf(hash) {
   if (h.startsWith("#/stock/")) return {page: "sectors", fix: "#/sectors/stock/" + h.slice(8)};
   if (h === "#/sectors" || h.startsWith("#/sectors/")) return {page: "sectors"};
   if (h === "#/lab" || h.startsWith("#/lab/")) return {page: "lab"};
+  if (h === "#/leaders" || h.startsWith("#/leaders/")) return {page: "leaders"};
   return {page: "smart", fix: "#/smart"};
 }
 

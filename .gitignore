@@ -7,3 +7,12 @@ node_modules/
 **/node_modules/
 
 # Stop-Process -Id (Get-NetTCPConnection -LocalPort 8810).OwningProcess -Force
+#  netstat -ano | grep ':8810' | head -5
+
+# tailscale ip -4
+# tailscale serve --bg http://127.0.0.1:8810
+
+# to stop
+# tailscale serve --https=443 off
+
+# tailscale serve status

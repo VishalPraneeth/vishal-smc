@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Leaders</title>
+<link rel="stylesheet" href="/tw.css">
+<style>
+:root{--bg:#edf0f3;--card:#fff;--ink:#121826;--ink2:#2b3445;--muted:#6b7487;--line:#e1e5ec;--up:#22a05a;--down:#dc3f54;--blue:#2563eb;--amber:#b7791f}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:12px/1.35 Inter,system-ui,sans-serif}
+button{font:inherit;color:inherit}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--muted)}
+main{padding:10px 14px 14px;min-height:100vh}
+
+/* ---------- header ---------- */
+.thead{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:8px}
+h1{font:700 27px "Barlow Condensed",sans-serif;letter-spacing:.7px;margin:0;line-height:1}
+h1 b{color:var(--blue);font-weight:700}
+.sub{color:var(--muted);font-size:10.5px;letter-spacing:.3px;margin-top:3px;text-transform:uppercase}
+.ctl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
+.ctl label{display:flex;align-items:center;gap:5px;font-size:9.5px;font-weight:700;letter-spacing:.6px;color:var(--muted);text-transform:uppercase}
+.ctl select{border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 5px;font:600 11px "JetBrains Mono",monospace;color:var(--ink)}
+.ctl input[type=checkbox]{accent-color:var(--blue);margin:0}
+.ctl .sep{width:1px;height:20px;background:var(--line)}
+.status{display:flex;align-items:center;gap:6px;font:700 10px "JetBrains Mono",monospace;letter-spacing:.4px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 9px}
+.dot{width:7px;height:7px;border-radius:50%;background:#9aa3b2;flex:none}
+.dot.live{background:var(--up);box-shadow:0 0 0 0 rgba(34,160,90,.5);animation:pulse 1.6s infinite}
+.dot.stale{background:var(--amber)}.dot.closed{background:#9aa3b2}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,160,90,.5)}70%{box-shadow:0 0 0 7px rgba(34,160,90,0)}100%{box-shadow:0 0 0 0 rgba(34,160,90,0)}}
+.meta{display:flex;align-items:center;gap:14px;color:var(--muted);font:500 10px "JetBrains Mono",monospace;flex-wrap:wrap;margin-bottom:7px}
+
+/* ---------- grid ---------- */
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:calc((100vh - 152px)/2);gap:8px}
+.pan{background:var(--card);border:1px solid var(--line);border-left:3px solid #9aa3b2;border-radius:8px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;position:relative;transition:box-shadow .15s}
+.pan.bull{border-left-color:var(--up)}
+.pan.bear{border-left-color:var(--down)}
+.pan.pinned{box-shadow:inset 0 0 0 1px #c7d2fe}
+.pan.stale .body:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,rgba(183,121,31,.03) 0 8px,transparent 8px 16px);pointer-events:none}
+.ph{flex:none;border-bottom:1px solid #eef1f5}
+.l1,.l2{display:flex;align-items:center;gap:5px;padding:4px 6px}
+.l1{padding-bottom:1px}
+.l2{padding-top:0;padding-bottom:5px}
+.sym{border:0;background:none;padding:0;font:800 12.5px Inter,sans-serif;letter-spacing:-.15px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
+.sym:hover{color:var(--blue);text-decoration:underline}
+.side{font:800 8.5px Inter,sans-serif;letter-spacing:.5px;border-radius:4px;padding:1px 4px;flex:none}
+.side.bull{background:#e7f5ec;color:#17603a}
+.side.bear{background:#fbe9ec;color:#9b1c2e}
+.side.none{background:#f1f3f6;color:var(--muted)}
+.rk{font:700 9.5px "JetBrains Mono",monospace;color:var(--muted);flex:none}
+.sp{flex:1;min-width:0}
+.ib{border:1px solid transparent;background:none;border-radius:5px;width:20px;height:20px;display:grid;place-items:center;cursor:pointer;color:#8b94a5;flex:none;padding:0}
+.ib:hover{background:#f1f4f9;color:var(--ink2)}
+.ib svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ib.pin.on{color:var(--blue);background:#e8effd;border-color:#cddbfb}
+.ltp{font:700 12px "JetBrains Mono",monospace;letter-spacing:-.2px}
+.pct{font:600 10.5px "JetBrains Mono",monospace}
+.stat{display:flex;align-items:center;gap:4px;font:700 8.5px "JetBrains Mono",monospace;letter-spacing:.4px;color:var(--muted)}
+.stat .dot{width:5px;height:5px}
+.body{position:relative;flex:1;min-height:0}
+.chart{position:absolute;inset:0}
+.ohlc{position:absolute;left:6px;top:3px;z-index:2;pointer-events:none;font:500 9px "JetBrains Mono",monospace;color:#5c6577;background:rgba(255,255,255,.78);border-radius:3px;padding:1px 4px;white-space:nowrap;letter-spacing:0}
+.ohlc b{font-weight:700;color:#394152}
+.empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;color:var(--muted);font-size:10.5px;text-align:center;padding:8px}
+.empty svg{width:20px;height:20px;stroke:#c3c9d4;fill:none;stroke-width:1.6}
+.empty .e2{font-size:9px;letter-spacing:.3px;color:#9aa3b2}
+.grid.expanded .pan:not(.big){display:none}
+.pan.big{grid-column:1/-1;grid-row:1/-1;border-left-width:4px}
+
+@media(max-width:1199px){
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:calc((100vh - 150px)/2)}
+}
+@media(max-width:767px){
+  main{padding:8px 8px 14px}
+  .grid{grid-template-columns:1fr;grid-auto-rows:300px}
+  .ctl{margin-left:0;width:100%}
+  h1{font-size:23px}
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="thead">
+    <div>
+      <h1>MARKET <b>LEADERS</b></h1>
+      <div class="sub">NSE F&amp;O · <span id="session">—</span> · <span id="mktsub">—</span></div>
+    </div>
+    <div class="ctl">
+      <label>Bullish <select id="bull"></select></label>
+      <label>Bearish <select id="bear"></select></label>
+      <label>Stability <select id="stab"></select></label>
+      <span class="sep"></span>
+      <label style="text-transform:none;letter-spacing:0"><input type="checkbox" id="persist"> Keep pins next session</label>
+      <span class="status"><i class="dot" id="dot"></i><span id="stat">LOADING</span></span>
+    </div>
+  </div>
+  <div class="meta">
+    <span id="counts">—</span>
+    <span id="ranks">—</span>
+    <span id="note">Raw 5-minute price action · no indicators</span>
+  </div>
+
+  <div class="grid" id="grid"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const GRID = $("grid");
+const MAX = 8;
+const PANELS = new Map();          // "bull:0" -> panel
+const SLOT = new Map();            // key -> latest slot payload
+let ACTIVE = true, CFG = null, BIG = null, RANGE = null, RANGE_GUARD = 0;
+let BUSY = false, TIMER = null, SLOW = null, SAVE_T = null;
+
+const money = n => n == null || !isFinite(n) ? "—" : Number(n).toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const pct = n => n == null || !isFinite(n) ? "—" : (n >= 0 ? "+" : "") + Number(n).toFixed(2) + "%";
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const vol = n => n >= 1e7 ? (n / 1e7).toFixed(2) + "Cr" : n >= 1e5 ? (n / 1e5).toFixed(2) + "L" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(Math.round(n || 0));
+const volColor = b => b.close >= b.open ? "rgba(47,158,95,.42)" : "rgba(214,69,93,.42)";
+const IST_TZ = "Asia/Kolkata";
+function istTick(t, type) {
+  if (typeof t !== "number") return null;
+  const o = type === 0 ? {year: "numeric", timeZone: IST_TZ}
+    : type === 1 ? {month: "short", timeZone: IST_TZ}
+    : type === 2 ? {day: "2-digit", month: "short", timeZone: IST_TZ}
+    : {hour: "2-digit", minute: "2-digit", hour12: false, timeZone: IST_TZ};
+  return new Date(t * 1000).toLocaleString("en-IN", o);
+}
+function dateLabel(s) {
+  if (!s) return "—";
+  return new Date(s + "T00:00:00+05:30").toLocaleDateString("en-GB", {day: "2-digit", month: "short", year: "numeric", timeZone: IST_TZ}).toUpperCase();
+}
+function timeLabel(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d)) return "—";
+  return d.toLocaleTimeString("en-GB", {timeZone: IST_TZ, hour: "2-digit", minute: "2-digit", second: "2-digit"});
+}
+const api = async path => {
+  const r = await fetch(path, {cache: "no-store"});
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d;
+};
+
+// ---------- chart per panel ----------
+function makeChart(p) {
+  const el = p.chartEl;
+  p.chart = LightweightCharts.createChart(el, {
+    layout: {background: {color: "#ffffff"}, textColor: "#6b7487", fontFamily: "JetBrains Mono", fontSize: 9.5, attributionLogo: false},
+    grid: {vertLines: {color: "#f2f4f7"}, horzLines: {color: "#f2f4f7"}},
+    timeScale: {timeVisible: true, secondsVisible: false, borderColor: "#e1e5ec", rightOffset: 3, barSpacing: 4, tickMarkFormatter: istTick},
+    rightPriceScale: {borderColor: "#e1e5ec", scaleMargins: {top: 0.08, bottom: 0.27}},
+    crosshair: {mode: LightweightCharts.CrosshairMode.Normal},
+    localization: {timeFormatter: t => new Date(t * 1000).toLocaleString("en-IN", {timeZone: IST_TZ, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"})},
+    handleScroll: {mouseWheel: true, pressedMouseMove: true},
+    handleScale: {mouseWheel: true, pinch: true},
+  });
+  p.candle = p.chart.addCandlestickSeries({upColor: "#2f9e5f", downColor: "#d6455d", borderVisible: false,
+    wickUpColor: "#2f9e5f", wickDownColor: "#d6455d", priceLineVisible: false, lastValueVisible: true});
+  p.vol = p.chart.addHistogramSeries({priceFormat: {type: "volume"}, priceScaleId: "", priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
+  p.chart.priceScale("").applyOptions({scaleMargins: {top: 0.78, bottom: 0}});
+
+  p.ro = new ResizeObserver(() => {
+    if (!p.chart) return;
+    const w = el.clientWidth, h = el.clientHeight;
+    if (w < 30 || h < 30) return;          // panel hidden by the shell or expanded elsewhere
+    p.chart.applyOptions({width: w, height: h});
+    if (p.want) {
+      try { p.chart.timeScale().setVisibleRange(p.want); } catch (e) {}
+      p.want = null;
+    }
+  });
+  p.ro.observe(el);
+
+  p.chart.subscribeCrosshairMove(param => {
+    if (!p.byTime) return;
+    const bar = param.time != null ? p.byTime.get(param.time) : null;
+    showOHLC(p, bar || p.candles.at(-1));
+    if (SYNC) return;
+    SYNC = true;
+    try {
+      PANELS.forEach(q => {
+        if (q === p || !q.chart) return;
+        if (param.time == null) { q.chart.clearCrosshairPosition(); return; }
+        const other = q.byTime && q.byTime.get(param.time);
+        if (other) q.chart.setCrosshairPosition(other.close, param.time, q.candle);
+        else q.chart.clearCrosshairPosition();
+      });
+    } finally { SYNC = false; }
+  });
+
+  p.chart.timeScale().subscribeVisibleTimeRangeChange(r => {
+    if (!r || !p.chart) return;
+    const nowp = performance.now();
+    if (nowp < RANGE_GUARD) return;
+    RANGE_GUARD = nowp + 140;
+    RANGE = {from: r.from, to: r.to};
+    PANELS.forEach(q => {
+      if (q === p || !q.chart) return;
+      try { q.chart.timeScale().setVisibleRange(r); } catch (e) {}
+    });
+  });
+}
+let SYNC = false;
+
+function showOHLC(p, b) {
+  const el = p.ohlcEl;
+  if (!el) return;
+  if (!b) { el.textContent = ""; return; }
+  const dir = b.close >= b.open ? "up" : "down";
+  el.innerHTML = `<b class="${dir}">O</b> ${money(b.open)} <b class="${dir}">H</b> ${money(b.high)} <b class="${dir}">L</b> ${money(b.low)} <b class="${dir}">C</b> ${money(b.close)} <span class="muted">V</span> ${vol(b.volume)}`;
+}
+
+function createPanel(key, dir, idx) {
+  const el = document.createElement("section");
+  el.className = "pan " + dir;
+  el.innerHTML = `
+    <div class="ph">
+      <div class="l1">
+        <button class="sym" type="button">—</button>
+        <span class="side none">—</span>
+        <span class="rk"></span>
+        <span class="sp"></span>
+        <button class="ib pin" type="button" title="Pin / unpin" aria-label="Pin / unpin"><svg viewBox="0 0 24 24"><path d="M9 3h6l-1 6 4 4v2H6v-2l4-4-1-6zM12 15v6"/></svg></button>
+        <button class="ib exp" type="button" title="Expand / restore" aria-label="Expand / restore"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M15 4h5v5M9 20H4v-5"/></svg></button>
+      </div>
+      <div class="l2">
+        <span class="ltp">—</span><span class="pct muted">—</span>
+        <span class="sp"></span>
+        <span class="stat"><i class="dot"></i><em></em></span>
+      </div>
+    </div>
+    <div class="body">
+      <div class="chart"></div>
+      <div class="ohlc"></div>
+      <div class="empty"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 15l4-5 3 3 5-7"/></svg><span>Waiting for rankings</span><span class="e2">an eligible stock will fill this slot</span></div>
+    </div>`;
+  const p = {key, dir, idx, el, chartEl: el.querySelector(".chart"), ohlcEl: el.querySelector(".ohlc"),
+             symEl: el.querySelector(".sym"), sideEl: el.querySelector(".side"), rkEl: el.querySelector(".rk"),
+             ltpEl: el.querySelector(".ltp"), pctEl: el.querySelector(".pct"), statEl: el.querySelector(".stat"),
+             dotEl: el.querySelector(".stat .dot"), statTxt: el.querySelector(".stat em"),
+             pinEl: el.querySelector(".pin"), expEl: el.querySelector(".exp"),
+             bodyEl: el.querySelector(".body"), emptyEl: el.querySelector(".empty"),
+             sym: null, candles: [], byTime: new Map(), loading: false};
+  p.symEl.onclick = () => { if (p.sym) location.hash = "#/sectors/stock/" + encodeURIComponent(p.sym); };
+  p.pinEl.onclick = () => togglePin(p);
+  p.expEl.onclick = () => toggleBig(p);
+  PANELS.set(key, p);
+  return p;
+}
+
+function destroyPanel(p) {
+  if (p.chart) { try { p.chart.remove(); } catch (e) {} }
+  if (p.ro) p.ro.disconnect();
+  p.el.remove();
+  PANELS.delete(p.key);
+}
+
+function setEmpty(p) {
+  p.sym = null;
+  p.candles = [];
+  p.byTime = new Map();
+  p.el.classList.remove("pinned", "stale");
+  p.symEl.textContent = "—";
+  p.sideEl.className = "side none";
+  p.sideEl.textContent = "—";
+  p.rkEl.textContent = "";
+  p.ltpEl.textContent = "—";
+  p.pctEl.textContent = "—";
+  p.pctEl.className = "pct muted";
+  p.statTxt.textContent = "";
+  p.dotEl.className = "dot";
+  p.emptyEl.style.display = "flex";
+  p.ohlcEl.textContent = "";
+  p.pinEl.classList.remove("on");
+  p.pinEl.style.display = "none";
+  if (p.candle) { p.candle.setData([]); p.vol.setData([]); }
+}
+
+async function setSymbol(p, slot) {
+  p.sym = slot.sym;
+  p.emptyEl.style.display = "none";
+  p.pinEl.style.display = "";
+  p.el.className = "pan " + p.dir + (slot.pinned ? " pinned" : "") + (p.key === BIG ? " big" : "");
+  if (!p.chart) makeChart(p);
+  p.candles = [];
+  p.byTime = new Map();
+  p.candle.setData([]);
+  p.vol.setData([]);
+  if (!p.sym) { setEmpty(p); return; }
+  p.loading = true;
+  try {
+    const d = await api("/api/leaders/candles?sym=" + encodeURIComponent(p.sym));
+    if (p.sym !== d.sym) return;
+    p.candles = (d.candles || []).slice();
+    p.byTime = new Map(p.candles.map(b => [b.time, b]));
+    p.candle.setData(p.candles);
+    p.vol.setData(p.candles.map(b => ({time: b.time, value: b.volume, color: volColor(b)})));
+    showOHLC(p, p.candles.at(-1));
+    const last = p.candles.at(-1);
+    if (last) {
+      const day = new Date(last.time * 1000).toLocaleDateString("en-CA", {timeZone: IST_TZ});
+      const start = (d.session_start != null) ? d.session_start : Math.round(Date.parse(day + "T09:15:00+05:30") / 1000);
+      const range = last.time >= start ? {from: start, to: last.time + 300}
+        : {from: last.time - 110 * 300, to: last.time + 3 * 300};
+      if (!RANGE) RANGE = range;
+      p.want = RANGE;
+      try { p.chart.timeScale().setVisibleRange(RANGE); } catch (e) {}
+    }
+  } catch (e) {
+    p.emptyEl.style.display = "flex";
+    p.emptyEl.querySelector("span").textContent = "Chart unavailable";
+    p.emptyEl.querySelector(".e2").textContent = e.message;
+  } finally { p.loading = false; }
+}
+
+// ---------- state ----------
+function applyState(d, first) {
+  CFG = d.config;
+  const active = !!d.market.active;
+  // header status
+  const fresh = d.freshness || "closed";
+  $("dot").className = "dot " + fresh;
+  $("stat").textContent = fresh === "live" ? "LIVE" : fresh === "stale"
+    ? "STALE" + (d.market.age != null ? " " + Math.round(d.market.age) + "s" : "") : "CLOSED";
+  $("stat").title = d.market.feed ? "Last feed cycle " + timeLabel(d.market.feed) + " IST" : "Feed not started";
+  $("session").textContent = dateLabel(d.session);
+  $("mktsub").textContent = d.market.status === "open" ? "LIVE SESSION" : d.market.status === "pre-open" ? "PRE-OPEN" : "MARKET CLOSED";
+  $("counts").textContent = `${d.counts.total} SLOTS · ${d.counts.bull} BULL / ${d.counts.bear} BEAR`;
+  $("ranks").textContent = `RANKS ${d.market.feed ? timeLabel(d.market.feed) + " IST" : "—"} · ${d.ranked.bull} BULL / ${d.ranked.bear} BEAR`;
+  syncControls(d.config);
+
+  const keys = d.slots.map(s => s.dir + ":" + s.idx);
+  const changed = keys.length !== PANELS.size || keys.some(k => !PANELS.has(k));
+  if (changed) {
+    for (const [k, p] of [...PANELS]) if (!keys.includes(k)) { destroyPanel(p); SLOT.delete(k); }
+    d.slots.forEach(s => { if (!PANELS.has(s.dir + ":" + s.idx)) createPanel(s.dir + ":" + s.idx, s.dir, s.idx); });
+    GRID.replaceChildren(...d.slots.map(s => PANELS.get(s.dir + ":" + s.idx).el));
+    if (BIG && !PANELS.has(BIG)) BIG = null;
+    GRID.classList.toggle("expanded", !!BIG);
+    PANELS.forEach(p => p.el.classList.toggle("big", p.key === BIG));
+  }
+
+  d.slots.forEach(s => {
+    const p = PANELS.get(s.dir + ":" + s.idx);
+    if (!p) return;
+    SLOT.set(p.key, s);
+    p.dir = s.dir;
+    if (!s.sym) { setEmpty(p); paintHeader(p, s); return; }
+    if (p.sym !== s.sym) setSymbol(p, s);
+    paintHeader(p, s);
+    if (d.market.active) liveCandle(p, s, d.market.now, d.market.status, s.status);
+  });
+  if (first) refreshBars();
+}
+
+function paintHeader(p, s) {
+  p.symEl.textContent = s.sym || "—";
+  p.symEl.title = s.sym ? (s.name || s.sym) + (s.sector ? " · " + s.sector : "") : "";
+  p.sideEl.className = "side " + (s.sym ? s.dir : "none");
+  p.sideEl.textContent = s.sym ? (s.dir === "bull" ? "BULL" : "BEAR") : "—";
+  p.rkEl.textContent = s.rank != null ? "#" + s.rank : (s.sym && s.now_side && s.now_side !== s.dir ? "out" : "");
+  p.rkEl.title = s.rank != null ? `Rank ${s.rank} of ${s.of}` : "Outside the current ranking allocation";
+  p.ltpEl.textContent = money(s.ltp);
+  p.pctEl.textContent = pct(s.pct);
+  p.pctEl.className = "pct " + (s.pct == null ? "muted" : s.pct >= 0 ? "up" : "down");
+  p.pinEl.classList.toggle("on", !!s.pinned);
+  p.pinEl.title = s.pinned ? "Pinned — click to allow automatic replacement" : "Pin this slot";
+  p.el.classList.toggle("pinned", !!s.pinned);
+  const st = s.status || "closed";
+  p.el.classList.toggle("stale", st === "stale");
+  p.dotEl.className = "dot " + st;
+  p.statTxt.textContent = st === "live" ? "LIVE" : st === "stale" ? "STALE" : st === "empty" ? "" : "CLOSED";
+}
+
+function liveCandle(p, s, now, status, quoteStatus) {
+  if (!p.candles.length || s.ltp == null || status !== "open" || quoteStatus !== "live") return;
+  const bucket = Math.floor(now / 300) * 300;
+  const last = p.candles.at(-1);
+  if (bucket > last.time) {
+    const bar = {time: bucket, open: s.ltp, high: s.ltp, low: s.ltp, close: s.ltp, volume: 0};
+    p.candles.push(bar);
+    p.byTime.set(bucket, bar);
+    p.candle.update(bar);
+    p.vol.update({time: bucket, value: 0, color: volColor(bar)});
+    showOHLC(p, bar);
+  } else if (bucket === last.time) {
+    last.high = Math.max(last.high, s.ltp);
+    last.low = Math.min(last.low, s.ltp);
+    last.close = s.ltp;
+    p.candle.update({time: last.time, open: last.open, high: last.high, low: last.low, close: last.close});
+  }
+}
+
+async function refreshBars() {
+  const syms = [...new Set([...SLOT.values()].map(s => s.sym).filter(Boolean))];
+  if (!syms.length) return;
+  const since = Math.min(...[...PANELS.values()].filter(p => p.candles.length).map(p => p.candles.at(-1).time));
+  if (!isFinite(since)) return;
+  try {
+    const d = await api("/api/leaders/bars?syms=" + encodeURIComponent(syms.join(",")) + "&since=" + since);
+    if (!d.active) return;
+    Object.entries(d.bars || {}).forEach(([sym, rows]) => {
+      const p = [...PANELS.values()].find(q => q.sym === sym);
+      if (!p || !p.candle || !rows.length) return;
+      rows.forEach(b => {
+        const last = p.candles.at(-1);
+        if (!last) {
+          p.candles.push(b); p.byTime.set(b.time, b);
+          p.candle.update(b); p.vol.update({time: b.time, value: b.volume, color: volColor(b)});
+        } else if (b.time > last.time) {
+          p.candles.push(b); p.byTime.set(b.time, b);
+          p.candle.update(b); p.vol.update({time: b.time, value: b.volume, color: volColor(b)});
+        } else if (b.time === last.time) {
+          const keepVol = last.volume || b.volume;
+          Object.assign(last, b, {volume: keepVol});
+          p.candle.update({time: last.time, open: last.open, high: last.high, low: last.low, close: last.close});
+          if (b.volume) p.vol.update({time: last.time, value: keepVol, color: volColor(last)});
+        } else {
+          const old = p.byTime.get(b.time);
+          if (old) Object.assign(old, b);      // missed-bar repair, no full redraw
+        }
+      });
+    });
+  } catch (e) {}
+}
+
+async function tick() {
+  if (!ACTIVE || BUSY) return;
+  BUSY = true;
+  try {
+    const d = await api("/api/leaders/state");
+    applyState(d);
+    if (d.market.status === "open") await refreshBars();
+    LAST_ACTIVE = !!d.market.active;
+  } catch (e) {
+    $("dot").className = "dot stale";
+    $("stat").textContent = "DISCONNECTED";
+  } finally { BUSY = false; }
+}
+let LAST_ACTIVE = true;
+
+async function slowCandles() {
+  if (!ACTIVE || !LAST_ACTIVE) return;
+  await Promise.all([...PANELS.values()].filter(p => p.sym && !p.loading).map(p => {
+    return api("/api/leaders/candles?sym=" + encodeURIComponent(p.sym)).then(d => {
+      if (p.sym !== d.sym) return;
+      // Refresh volume on the forming candle and close any gap since the last
+      // load, without touching the user's zoom or rebuilding the chart.
+      const last = p.candles.at(-1);
+      (d.candles || []).forEach(b => {
+        if (!last || b.time > last.time) {
+          p.candles.push(b); p.byTime.set(b.time, b);
+          p.candle.update(b); p.vol.update({time: b.time, value: b.volume, color: volColor(b)});
+        } else if (b.time === last.time) {
+          Object.assign(last, b);
+          p.candle.update({time: last.time, open: last.open, high: last.high, low: last.low, close: last.close});
+          p.vol.update({time: last.time, value: last.volume, color: volColor(last)});
+        }
+      });
+    }).catch(() => {});
+  }));
+}
+
+// ---------- controls ----------
+function opts(sel, lo, hi, value) {
+  sel.innerHTML = "";
+  for (let i = lo; i <= hi; i++) {
+    const o = document.createElement("option");
+    o.value = i; o.textContent = i;
+    sel.appendChild(o);
+  }
+  sel.value = String(value);
+}
+let BEAR_MAX = null;
+function syncControls(cfg) {
+  if (!cfg) return;
+  const b = cfg.bull, r = cfg.bear;
+  if ($("bull").options.length !== 9) opts($("bull"), 0, MAX, b);
+  $("bull").value = String(b);
+  if (BEAR_MAX !== MAX - b) { opts($("bear"), 0, MAX - b, Math.min(r, MAX - b)); BEAR_MAX = MAX - b; }
+  $("bear").value = String(Math.min(r, MAX - b));
+  if ($("stab").options.length !== 6) opts($("stab"), 1, 6, cfg.stability);
+  $("stab").value = String(cfg.stability);
+  $("persist").checked = !!cfg.persist_pins;
+}
+
+function saveConfig() {
+  clearTimeout(SAVE_T);
+  SAVE_T = setTimeout(async () => {
+    let bull = +$("bull").value, bear = +$("bear").value;
+    if (bull + bear > MAX) bear = MAX - bull;
+    try {
+      const d = await api(`/api/leaders/config?bull=${bull}&bear=${bear}&stability=${$("stab").value}&persist=${$("persist").checked ? 1 : 0}`);
+      applyState(d);
+    } catch (e) {
+      $("stat").textContent = "CONFIG ERROR";
+    }
+  }, 120);
+}
+$("bull").onchange = () => { const b = +$("bull").value; opts($("bear"), 0, MAX - b, Math.min(+$("bear").value, MAX - b)); saveConfig(); };
+$("bear").onchange = saveConfig;
+$("stab").onchange = saveConfig;
+$("persist").onchange = saveConfig;
+
+async function togglePin(p) {
+  const s = SLOT.get(p.key);
+  if (!s || !s.sym) return;
+  try {
+    const d = await api(`/api/leaders/pin?sym=${encodeURIComponent(s.sym)}&pinned=${s.pinned ? 0 : 1}`);
+    applyState(d);
+  } catch (e) {}
+}
+
+function toggleBig(p) {
+  BIG = BIG === p.key ? null : p.key;
+  PANELS.forEach(q => q.el.classList.toggle("big", q.key === BIG));
+  GRID.classList.toggle("expanded", !!BIG);
+  requestAnimationFrame(() => {
+    PANELS.forEach(q => { if (q.chart) q.chart.applyOptions({width: q.chartEl.clientWidth, height: q.chartEl.clientHeight}); });
+    const target = BIG && PANELS.get(BIG);
+    if (target && target.chart && RANGE) {
+      try { target.chart.timeScale().setVisibleRange(RANGE); } catch (e) {}
+    }
+    if (!BIG) refreshBars();
+  });
+}
+addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !BIG) return;
+  const p = PANELS.get(BIG);
+  if (p) toggleBig(p);
+});
+
+// ---------- lifecycle ----------
+async function loop() {
+  if (!ACTIVE) return;
+  await tick();
+  if (!ACTIVE) return;
+  clearTimeout(TIMER);
+  TIMER = setTimeout(loop, LAST_ACTIVE ? 4000 : 30000);
+}
+function startLoops() {
+  clearTimeout(TIMER); clearInterval(SLOW);
+  loop();
+  SLOW = setInterval(slowCandles, 120000);
+}
+window.__parts = window.__parts || {};
+window.__parts.leaders = {
+  show() { ACTIVE = true; startLoops(); },
+  hide() { ACTIVE = false; clearTimeout(TIMER); clearInterval(SLOW); TIMER = SLOW = null; }
+};
+
+(async function boot() {
+  try {
+    const d = await api("/api/leaders/state");
+    syncControls(d.config);
+    applyState(d, true);
+  } catch (e) {
+    $("stat").textContent = "WAITING FOR FEED";
+    $("note").textContent = e.message;
+  }
+  startLoops();
+})();
+</script>
+</body>
+</html>
