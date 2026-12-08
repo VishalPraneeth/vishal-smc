@@ -19,6 +19,7 @@ import pandas as pd
 
 from . import market as M
 from . import smc
+from . import signals
 from sx import pivots as PV
 
 SPARK = "https://query2.finance.yahoo.com/v7/finance/spark?symbols={}&range=1d&interval=1m"
@@ -56,7 +57,7 @@ def sector_of(sym, industry):
 
 
 STATE = {"stocks": {}, "indices": {}, "meta": {}, "daily": {}, "daily_idx": {}, "industry": {}, "trail": {},
-         "time": None, "errors": 0, "slow_until": 0}
+         "time": None, "errors": 0, "slow_until": 0, "oi": {}}
 GOT, LOCK = {}, threading.Lock()
 
 
@@ -114,16 +115,22 @@ def industries():
 
 
 def spark(symbols):
+    """Yahoo 1m OHLCV. Keep closes separately for the existing path display."""
     out = {}
     d = json.loads(M.get(SPARK.format(",".join(urllib.parse.quote(s) for s in symbols))))
     for res in d["spark"]["result"]:
         r = (res.get("response") or [None])[0]
         if not r or not r.get("timestamp"):
             continue
-        s = pd.Series(r["indicators"]["quote"][0]["close"], index=pd.to_datetime(r["timestamp"], unit="s", utc=True)).dropna()
+        idx = pd.to_datetime(r["timestamp"], unit="s", utc=True)
+        q = r["indicators"]["quote"][0]
+        closes = pd.Series(q.get("close", []), index=idx).dropna()
+        frame = pd.DataFrame({k: q.get(k, [None] * len(idx)) for k in ("open", "high", "low", "close", "volume")}, index=idx)
+        frame = frame.dropna(subset=["open", "high", "low", "close"])
+        frame["volume"] = pd.to_numeric(frame["volume"], errors="coerce").fillna(0.0)
         m = r["meta"]
-        out[res["symbol"]] = {"closes": s, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"),
-                              "time": m.get("regularMarketTime")}
+        out[res["symbol"]] = {"closes": closes, "bars": frame, "ltp": m.get("regularMarketPrice"),
+                              "prev": m.get("chartPreviousClose"), "time": m.get("regularMarketTime")}
     return out
 
 
@@ -165,16 +172,28 @@ def load_daily(symbols, log=print):
     return out
 
 
-def bars5(closes, open_px=None):
-    if closes is None or len(closes) == 0:
+def bars5(data, open_px=None):
+    """Aggregate true 1m OHLCV when supplied; Series input remains a zero-volume fallback."""
+    if data is None or len(data) == 0:
         return None
-    df = closes.resample("5min", origin=ORIGIN).agg(["first", "max", "min", "last"]).dropna()
-    df.columns = ["open", "high", "low", "close"]
-    if open_px and len(df):
-        df.iloc[0, 0] = open_px
-        df.iloc[0, 1] = max(df.iloc[0, 1], open_px)
-        df.iloc[0, 2] = min(df.iloc[0, 2], open_px)
-    df["volume"] = 0.0
+    if isinstance(data, pd.DataFrame):
+        needed = {"open", "high", "low", "close"}
+        if not needed.issubset(data.columns):
+            return None
+        agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
+        if "volume" in data:
+            agg["volume"] = "sum"
+        df = data.resample("5min", origin=ORIGIN).agg(agg).dropna(subset=["open", "high", "low", "close"])
+        if "volume" not in df:
+            df["volume"] = 0.0
+    else:
+        df = data.resample("5min", origin=ORIGIN).agg(["first", "max", "min", "last"]).dropna()
+        df.columns = ["open", "high", "low", "close"]
+        df["volume"] = 0.0
+    if open_px is not None and len(df):
+        df.iloc[0, df.columns.get_loc("open")] = float(open_px)
+        df.iloc[0, df.columns.get_loc("high")] = max(df.iloc[0]["high"], float(open_px))
+        df.iloc[0, df.columns.get_loc("low")] = min(df.iloc[0]["low"], float(open_px))
     return df
 
 
@@ -187,7 +206,7 @@ def path(closes, base):
 
 def _read(df, daily=None):
     try:
-        r = smc.read(df, 2, daily) if df is not None and len(df) >= 12 else None
+        r = smc.read(df, 2, daily) if df is not None and len(df) >= 30 else None
     except Exception:
         return None
     if not r:
@@ -211,6 +230,7 @@ def cycle(stocks_too, structure):
             ltp = (g or {}).get("ltp") or nse.get("ltp")
             prev = nse.get("prev") or (g or {}).get("prev")
             cl = g["closes"] if g else None
+            minute_bars = g.get("bars") if g else None
             opn = nse.get("open") or (float(cl.iloc[0]) if cl is not None and len(cl) else None)
             if not (ltp and prev and opn):
                 continue
@@ -219,18 +239,24 @@ def cycle(stocks_too, structure):
             row = {"sym": s, "name": nse["name"], "sector": sector_of(s, ind), "ltp": round(ltp, 2), "pct": round((ltp / prev - 1) * 100, 2),
                    "from_open": round(fo, 2), "disp": round(fo / ((dly or {}).get("range") or 2.0), 2), "path": path(cl, opn),
                    "value_cr": nse.get("value_cr"), "ffmc": nse.get("ffmc", 0)}
-            b = bars5(cl, opn)
+            b = bars5(minute_bars if minute_bars is not None and len(minute_bars) else cl, opn)
             if b is not None:
                 row["bars"] = [[round(float(x), 2) for x in r] for r in b[["open", "high", "low", "close"]].values]
             if dly:
                 row["pdh"], row["pdl"] = round(dly["pdh"], 2), round(dly["pdl"], 2)
                 row["liq"] = [k for k, hit in (("PDH", (nse.get("high") or 0) > dly["pdh"]), ("PDL", 0 < (nse.get("low") or 1e12) < dly["pdl"])) if hit]
             old = STATE["stocks"].get(s, {})
-            if structure or "read" not in old:
+            if structure or "read" not in old or "signal_v2" not in old:
+                rd_full = smc.read(b, 2) if b is not None and len(b) >= 30 else None
                 rd = _read(b)
                 row["read"] = rd and {k: rd[k] for k in ("struct", "ob", "fvg", "ev")}
+                oi_snap = STATE.get("oi", {}).get(s)
+                row["signal_v2"] = signals.evaluate_signal(
+                    b, reading=rd_full, daily_range=(dly or {}).get("range"), oi=oi_snap
+                ) if b is not None else {"score": None, "coverage": 0, "label": "insufficient_data", "components": {}, "details": {}}
             else:
                 row["read"] = old.get("read")
+                row["signal_v2"] = old.get("signal_v2")
             # where the stock stood 15 minutes ago, for the bead's trail
             p = row["path"]
             row["trail"] = next((v for m, v in reversed(p) if m <= now_m - 15), None) if p else None
@@ -250,13 +276,18 @@ def cycle(stocks_too, structure):
             continue
         cl = g["closes"]
         base = float(cl.iloc[0]) if len(cl) else g["ltp"]
-        b = bars5(cl, base)
+        minute_bars = g.get("bars")
+        b = bars5(minute_bars if minute_bars is not None and len(minute_bars) else cl, base)
         old = STATE["indices"].get(k, {})
         rd = _read(b, STATE["daily_idx"].get(k)) if structure or not old.get("read") else old.get("read")
+        rd_full = smc.read(b, 2 if k != "SENSEX" else 3) if b is not None and len(b) >= 30 else None
         idx[k] = {"ltp": round(g["ltp"], 2), "pct": round((g["ltp"] / g["prev"] - 1) * 100, 2) if g["prev"] else None,
                   "from_open": round((g["ltp"] / base - 1) * 100, 2), "path": path(cl, base),
                   "bars": [[round(float(x), 2) for x in r] for r in b[["open", "high", "low", "close"]].values] if b is not None else [],
-                  "read": rd, "expiry": next_expiry(k), "delay": int(time.time() - g["time"]) if g.get("time") else None}
+                  "read": rd, "signal_v2": signals.evaluate_signal(
+                      b, reading=rd_full, oi=STATE.get("oi", {}).get(k)
+                  ) if b is not None else {"score": None, "coverage": 0, "label": "insufficient_data", "components": {}, "details": {}},
+                  "expiry": next_expiry(k), "delay": int(time.time() - g["time"]) if g.get("time") else None}
     with LOCK:
         STATE.update(stocks=stocks, indices=idx, time=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 

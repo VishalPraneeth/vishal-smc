@@ -80,10 +80,10 @@ def structure_events(df, sw):
                 lo = r
             j += 1
         c = closes[i]
-        if hi is not None and c > hi["price"] and used_hi is not hi["time"]:
+        if hi is not None and c > hi["price"] and used_hi != hi["time"]:
             events.append((t, "CHoCH" if trend < 0 else "BOS", "bull", hi["price"]))
             trend, used_hi = 1, hi["time"]
-        elif lo is not None and c < lo["price"] and used_lo is not lo["time"]:
+        elif lo is not None and c < lo["price"] and used_lo != lo["time"]:
             events.append((t, "CHoCH" if trend > 0 else "BOS", "bear", lo["price"]))
             trend, used_lo = -1, lo["time"]
     return pd.DataFrame(events, columns=["time", "type", "dir", "level"]), trend
@@ -168,10 +168,15 @@ def regime(df):
     return {"volatility": vol, "atr_pctile": round(pct), "trend": trend, "ema50_slope": round(float(slope), 2)}
 
 
-def analyse(df, swing_n=3):
-    """Full structure read of one timeframe."""
+def analyse(df, swing_n=3, asof=None):
+    """Full structure read of one timeframe; asof enables point-in-time analysis."""
+    if asof is not None:
+        df = df.loc[:asof]
+    if df is None or len(df) < max(30, swing_n * 2 + 5):
+        return None
     df = add_indicators(df)
     sw = label_swings(swings(df, swing_n))
+    sw = sw[sw["confirmed_at"] <= df.index[-1]]
     ev, trend = structure_events(df, sw)
     last = df.iloc[-1]
     bias = {1: "bullish", -1: "bearish", 0: "neutral"}[trend]

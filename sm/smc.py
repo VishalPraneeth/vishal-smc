@@ -78,18 +78,26 @@ def vwap(df):
     return (tp * v).groupby(day.values).cumsum() / v.groupby(day.values).cumsum().replace(0, np.nan)
 
 
-def read(df, swing=2, daily=None):
-    """Everything the levels panel shows for one intraday frame."""
+def read(df, swing=2, daily=None, asof=None):
+    """Everything the levels panel shows for one intraday frame.
+    Use asof for point-in-time evaluation; no bars after that timestamp are considered.
+    """
+    if df is None:
+        return None
+    if asof is not None:
+        df = df.loc[:asof]
     if len(df) < 30:
         return None
     a = S.analyse(df, swing)
+    if a is None:
+        return None
     d = a["df"]
     ev = a["events"]
     day = _day(d.index)
     today = d[np.asarray(day == day[-1])]
     prev = d[np.asarray(day == sorted(set(day))[-2])] if len(set(day)) > 1 else None
     last = float(d["close"].iloc[-1])
-    out = {"price": last, "bias": a["bias"], "atr": a["atr"]}
+    out = {"price": last, "bias": a["bias"], "atr": a["atr"], "regime": a["regime"]}
     tev = ev[ev["time"] >= today.index[0]] if len(ev) else ev
     le = ev.iloc[-1] if len(ev) else None
     out["structure"] = {"last": None if le is None else {"type": le["type"], "dir": le["dir"], "level": round(float(le["level"]), 2),
@@ -115,19 +123,28 @@ def read(df, swing=2, daily=None):
     if len(orng):
         liq["or_hi"], liq["or_lo"] = float(orng["high"].max()), float(orng["low"].min())
     swept = []
-    for k, side in (("pdh", 1), ("pdl", -1)):
-        if k in liq:
-            hit = today[today["high"] > liq[k]] if side > 0 else today[today["low"] < liq[k]]
-            if len(hit):
-                swept.append(f"{k.upper()} {_hm(hit.index[0])}")
+    confirmed_sweeps = []
+    for k, side in (("pdh", 1), ("pdl", -1), ("or_hi", 1), ("or_lo", -1)):
+        if k not in liq:
+            continue
+        level = float(liq[k])
+        # A sweep requires a breach and a close back through the level.
+        hit = today[(today["high"] > level) & (today["close"] < level)] if side > 0 else today[(today["low"] < level) & (today["close"] > level)]
+        if len(hit):
+            t = hit.index[-1]
+            swept.append(f"{k.upper()} {_hm(t)}")
+            confirmed_sweeps.append({"level": k, "dir": -side, "price": round(level, 2), "time": _hm(t)})
     liq["swept"] = swept
+    liq["confirmed_sweeps"] = confirmed_sweeps
     out["liquidity"] = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in liq.items()}
     vw = vwap(d)
     if vw is not None:
         out["vwap"] = round(float(vw.iloc[-1]), 2)
         up = today[today["close"] >= today["open"]]["volume"].sum()
         tot = today["volume"].sum()
-        out["buyers_pct"] = round(float(up / tot * 100)) if tot else None
+        out["bullish_candle_volume_pct"] = round(float(up / tot * 100)) if tot else None
+        # Backward-compatible alias; this is not aggressor-side/buyer-initiated volume.
+        out["buyers_pct"] = out["bullish_candle_volume_pct"]
     # the day's events in order
     evs = []
     if "pdc" in liq and len(today):
@@ -150,9 +167,7 @@ def read(df, swing=2, daily=None):
         k, hm = s.split(" ")
         evs.append((pd.Timestamp(f"{day[-1]} {hm}", tz=IST), f"{k} swept"))
     evs.sort(key=lambda x: x[0])
-    gaps = [(t, x) for t, x in evs if x.startswith("Gap")]
-    rest = [(t, x) for t, x in evs if not x.startswith("Gap")]
-    out["events"] = [{"time": _hm(t), "text": x} for t, x in gaps + rest[-(16 - len(gaps)):]]
+    out["events"] = [{"time": _hm(t), "text": x} for t, x in evs[-16:]]
     out["chart"] = {"events": [{"time": int(r["time"].timestamp()), "type": r["type"], "dir": r["dir"], "level": float(r["level"])} for _, r in ev.iterrows()][-40:],
                     "obs": [{**fmt(z), "end": None} for z in obs[-6:]], "fvgs": [fmt(z) for z in fv[-8:]],
                     "vwap": [{"time": int(t.timestamp()), "value": round(float(v), 2)} for t, v in vw.items() if t >= today.index[0] and not np.isnan(v)] if vw is not None else []}
