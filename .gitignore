@@ -6,7 +6,7 @@ data/
 node_modules/
 **/node_modules/
 
-# Stop-Process -Id (Get-NetTCPConnection -LocalPort 8810).OwningProcess -Force
+# taskkill /PID TASK_ID /F
 #  netstat -ano | grep ':8810' | head -5
 
 # tailscale ip -4

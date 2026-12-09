@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vishal's Strategy Live</title>
+<link rel="stylesheet" href="/tw.css">
+<style>
+:root{--bg:#edf0f3;--card:#fff;--ink:#121826;--ink2:#2b3445;--muted:#6b7487;--line:#e1e5ec;--up:#22a05a;--down:#dc3f54;--blue:#2563eb;--amber:#b7791f;--violet:#7c3aed}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:12px/1.35 Inter,system-ui,sans-serif}
+button{font:inherit;color:inherit}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--muted)}
+main{padding:10px 14px 24px;min-height:100vh}
+
+/* ---------- header ---------- */
+.thead{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:6px}
+h1{font:700 27px "Barlow Condensed",sans-serif;letter-spacing:.7px;margin:0;line-height:1}
+h1 b{color:var(--violet);font-weight:700}
+.sub{color:var(--muted);font-size:10.5px;letter-spacing:.3px;margin-top:3px;text-transform:uppercase}
+.ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}
+.btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 10px;font:700 10.5px Inter,sans-serif;cursor:pointer;white-space:nowrap}
+.btn:hover{background:#f4f6fa}
+.btn.primary{background:var(--violet);border-color:var(--violet);color:#fff}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn:disabled{opacity:.55;cursor:progress}
+.status{display:flex;align-items:center;gap:6px;font:700 10px "JetBrains Mono",monospace;letter-spacing:.4px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 9px}
+.dot{width:7px;height:7px;border-radius:50%;background:#9aa3b2;flex:none}
+.dot.live{background:var(--up);box-shadow:0 0 0 0 rgba(34,160,90,.5);animation:pulse 1.6s infinite}
+.dot.stale{background:var(--amber)}.dot.closed{background:#9aa3b2}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,160,90,.5)}70%{box-shadow:0 0 0 7px rgba(34,160,90,0)}100%{box-shadow:0 0 0 0 rgba(34,160,90,0)}}
+.meta{display:flex;align-items:center;gap:14px;color:var(--muted);font:500 10px "JetBrains Mono",monospace;flex-wrap:wrap;margin-bottom:8px}
+
+/* ---------- stat tiles ---------- */
+.stats{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px;margin:9px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-width:0}
+.stat .k{font:700 8.5px Inter,sans-serif;letter-spacing:.55px;color:var(--muted);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat .v{font:700 19px "JetBrains Mono",monospace;letter-spacing:-.5px;line-height:1.1;margin-top:1px}
+.stat.sel{border-color:var(--violet);box-shadow:inset 0 0 0 1px #ddd6fe}
+.stat.live{border-left:3px solid var(--up)}
+.stat.warn{border-left:3px solid var(--amber)}
+.stat.bad{border-left:3px solid var(--down)}
+.stat.good{border-left:3px solid var(--up)}
+.stat .s{font-size:9px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- filters ---------- */
+.filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 7px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 9px;font:700 10px Inter,sans-serif;cursor:pointer;color:var(--ink2)}
+.chip.on{background:#ede9fe;border-color:#c4b5fd;color:#5b21b6}
+.chip .n{font:700 9px "JetBrains Mono",monospace;color:var(--muted);margin-left:4px}
+.sep{width:1px;height:18px;background:var(--line);margin:0 3px}
+select{border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 5px;font:600 10.5px "JetBrains Mono",monospace;color:var(--ink)}
+
+/* ---------- table ---------- */
+.card{background:var(--card);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.scroll{overflow:auto;max-height:calc(100vh - 245px)}
+table{border-collapse:separate;border-spacing:0;width:100%;min-width:1420px}
+th{position:sticky;top:0;z-index:2;background:#f7f9fc;color:var(--muted);font:700 8.5px Inter,sans-serif;letter-spacing:.45px;text-transform:uppercase;text-align:left;padding:6px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:5px 6px;border-bottom:1px solid #f0f2f6;font-size:11px;vertical-align:middle;white-space:nowrap}
+tr.row{cursor:pointer}
+tr.row:hover td{background:#f8fbff}
+tr.row:last td{border-bottom:0}
+tr.sec td{background:#f3f5f9;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font:700 9px Inter,sans-serif;letter-spacing:.6px;text-transform:uppercase;color:var(--ink2);padding:5px 8px;position:sticky;top:31px;z-index:1}
+tr.sec .cnt{color:var(--muted);font:600 9px "JetBrains Mono",monospace;margin-left:6px}
+tr.sec .hint{color:var(--muted);text-transform:none;letter-spacing:0;font-weight:500;margin-left:8px}
+.sym{border:0;background:none;padding:0;font:800 11.5px Inter,sans-serif;letter-spacing:-.1px;cursor:pointer}
+.sym:hover{color:var(--blue);text-decoration:underline}
+.side{font:800 8px Inter,sans-serif;letter-spacing:.5px;border-radius:4px;padding:1px 4px;white-space:nowrap}
+.side.bull{background:#e7f5ec;color:#17603a}
+.side.bear{background:#fbe9ec;color:#9b1c2e}
+.rk{font:700 9.5px "JetBrains Mono",monospace;color:var(--muted)}
+.ltp{font:700 11px "JetBrains Mono",monospace}
+.pct{font:600 10px "JetBrains Mono",monospace}
+.small{font-size:9.5px;color:var(--muted)}
+.tag{display:inline-block;border-radius:4px;padding:1px 5px;font:700 8.5px "JetBrains Mono",monospace;letter-spacing:.3px;white-space:nowrap}
+.t-ok{background:#e7f5ec;color:#17603a}
+.t-wait{background:#eef2f7;color:#5c6577}
+.t-bad{background:#fbe9ec;color:#9b1c2e}
+.t-warn{background:#fdf3e0;color:#8a5a12}
+.t-mid{background:#e8effd;color:#1d4ed8}
+.t-violet{background:#ede9fe;color:#5b21b6}
+.state{font:700 9px "JetBrains Mono",monospace;letter-spacing:.25px}
+.state.ACTIVE{color:#1d4ed8}.state.WAIT{color:#6b7487}.state.PULL{color:#b7791f}
+.state.CONF{color:#5b21b6}.state.PEND{color:#b7791f}.state.OPEN{color:#1d4ed8}
+.state.DONE{color:#17603a}.state.BAD{color:#9b1c2e}
+.why{max-width:250px;white-space:normal;font-size:9.5px;line-height:1.3;color:#5c6577}
+.why b{color:#9b1c2e;font-weight:700}
+.empty{padding:22px 12px;text-align:center;color:var(--muted);font-size:11px}
+.note{background:#fff9ec;border:1px solid #f1dfb5;color:#7a5a15;border-radius:8px;padding:7px 10px;font-size:10px;line-height:1.4;margin-top:8px}
+.note b{font-weight:700}
+.err{background:#fdf0f2;border-color:#f3c6cd;color:#8c2434}
+
+/* ---------- backtest ---------- */
+.bt{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+.bt h3{margin:0;font:700 13px Inter,sans-serif}
+.bt .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px}
+.bt label{font:700 8.5px Inter,sans-serif;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:4px}
+.bt input{border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:600 10.5px "JetBrains Mono",monospace;width:104px}
+.bt .out{margin-top:8px;font-size:10.5px}
+.bt .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:5px;margin-top:6px}
+.bt .m{background:#f7f9fc;border:1px solid #edf0f5;border-radius:6px;padding:5px 7px}
+.bt .m .k{font:700 8px Inter,sans-serif;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+.bt .m .v{font:700 12.5px "JetBrains Mono",monospace;margin-top:1px}
+.bt .cov{color:var(--muted);font:500 9.5px "JetBrains Mono",monospace;margin-top:5px}
+.bt .lim{margin-top:6px;color:var(--muted);font-size:9.5px;line-height:1.4}
+.bt details{margin-top:8px}
+.bt summary{cursor:pointer;font:700 10px Inter,sans-serif;letter-spacing:.3px;color:var(--ink2)}
+.bt .bgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:7px;margin-top:6px}
+.bt .bg{background:#f7f9fc;border:1px solid #edf0f5;border-radius:6px;padding:5px 7px;min-width:0}
+.bt .bg .k{font:700 8px Inter,sans-serif;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:2px}
+.bt .bg table{width:100%;border-collapse:collapse;min-width:0}
+.bt .bg td{font:600 9.5px "JetBrains Mono",monospace;padding:1px 2px;border:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt .bg td:first-child{font-family:Inter,sans-serif;font-weight:600;max-width:96px}
+.bt .bg td:last-child{text-align:right}
+.bt .wf td{font:600 9.5px "JetBrains Mono",monospace}
+.spin{display:inline-block;width:10px;height:10px;border:2px solid #d8dce5;border-top-color:var(--violet);border-radius:50%;animation:rot .7s linear infinite;vertical-align:-1px;margin-right:5px}
+@keyframes rot{to{transform:rotate(360deg)}}
+
+@media(max-width:1199px){
+  .stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .scroll{max-height:none}
+}
+@media(max-width:767px){
+  main{padding:8px 8px 20px}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ctl{margin-left:0;width:100%}
+  h1{font-size:23px}
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="thead">
+    <div>
+      <h1>VISHAL'S <b>STRATEGY LIVE</b></h1>
+      <div class="sub">Opening Range Hold + Pullback Breakout · ORH_PB · 5-minute · <span id="session">—</span></div>
+    </div>
+    <div class="ctl">
+      <span class="status"><i class="dot" id="dot"></i><span id="stat">LOADING</span></span>
+      <button class="btn" id="refresh" title="Refresh now">↻ Refresh</button>
+      <button class="btn" id="btToggle" title="Run a historical backtest">Backtest</button>
+    </div>
+  </div>
+  <div class="meta">
+    <span id="updated">never updated</span>
+    <span id="uni">universe —</span>
+    <span id="clock">— IST</span>
+    <span id="src">—</span>
+    <span class="muted">Simulated entries only · no orders are placed</span>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="filters">
+    <button class="chip on" data-side="all">All directions</button>
+    <button class="chip" data-side="bull">Bullish</button>
+    <button class="chip" data-side="bear">Bearish</button>
+    <span class="sep"></span>
+    <button class="chip on" data-sec="all">All</button>
+    <button class="chip" data-sec="active">Active setups</button>
+    <button class="chip" data-sec="breakout">Breakout confirmed</button>
+    <button class="chip" data-sec="pending">Entry pending</button>
+    <button class="chip" data-sec="open">Active trades</button>
+    <button class="chip" data-sec="invalidated">Invalidated</button>
+    <button class="chip" data-sec="completed">Completed</button>
+    <span class="sep"></span>
+    <select id="stateSel" title="Filter by strategy state">
+      <option value="">Every state</option>
+      <option value="WAITING_FOR_IMPULSE">Waiting for impulse</option>
+      <option value="IMPULSE_DETECTED">Impulse detected</option>
+      <option value="PULLBACK_DETECTED">Pullback detected</option>
+      <option value="PULLBACK_CONFIRMED">Pullback confirmed</option>
+      <option value="ENTRY_PENDING">Entry pending</option>
+      <option value="POSITION_OPEN">Position open</option>
+      <option value="COMPLETED">Completed</option>
+      <option value="INVALIDATED">Invalidated</option>
+    </select>
+    <span class="muted" id="shown"></span>
+  </div>
+
+  <div class="card">
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Rank</th><th>Symbol</th><th>Direction</th><th>LTP</th><th>Change</th>
+            <th>Opening extreme</th><th>Opening</th><th>Impulse</th><th>Pullback</th>
+            <th>Volume / SMA</th><th>Pivot context</th><th>Breakout</th><th>Entry</th><th>Exit</th>
+            <th>Setup state</th><th>Why</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="notes"></div>
+
+  <div class="bt" id="bt" style="display:none">
+    <h3>Historical backtest · ORH_PB</h3>
+    <div class="muted" style="font-size:10px;margin-top:2px">Uses the existing 5m cache, cost/slippage convention and the point-in-time leader selection described in the limitations below. No trade is fabricated when data or the ranking is missing.</div>
+    <div class="row">
+      <label>Exit <select id="btExit">
+        <option value="st2">Supertrend ×2.0 (default)</option>
+        <option value="st25">Supertrend ×2.5</option>
+        <option value="c3">Fixed 3 candles</option>
+        <option value="c5">Fixed 5 candles</option>
+        <option value="atr_trail">ATR trailing</option>
+        <option value="structure">Opposite structure</option>
+        <option value="session">Session close</option>
+      </select></label>
+      <label>Universe <select id="btUni">
+        <option value="auto">Snapshot, else reconstruct</option>
+        <option value="snapshot">Snapshot only</option>
+        <option value="reconstruct">Reconstruct at 09:20</option>
+        <option value="reconstruct_signal">Reconstruct at breakout</option>
+        <option value="all">All cached F&amp;O</option>
+      </select></label>
+      <label>Max symbols <input id="btMax" type="number" min="1" max="100" value="25"></label>
+      <label>From <input id="btStart" type="date"></label>
+      <label>To <input id="btEnd" type="date"></label>
+      <button class="btn primary" id="btRun">Run backtest</button>
+      <button class="btn" id="btExp" title="Run baseline + E1-E8 on the same data">Compare E1-E8</button>
+    </div>
+    <div class="out" id="btOut"><span class="muted">Run to see actual date coverage and metrics. The first run can take a few minutes because each symbol's 5m history is loaded once.</span></div>
+    <div id="btBreak"></div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let ACTIVE = true, TIMER = null, LAST = null, SIDE = "all", SEC = "all", STATE = "";
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const money = n => n == null || !isFinite(n) ? "—" : Number(n).toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const num = n => n == null || !isFinite(n) ? "—" : Number(n).toLocaleString("en-IN", {maximumFractionDigits: 0});
+const pct = n => n == null || !isFinite(n) ? "—" : (n > 0 ? "+" : "") + Number(n).toFixed(2) + "%";
+const vol = n => n == null || !isFinite(n) ? "—" : n >= 1e7 ? (n / 1e7).toFixed(2) + "Cr" : n >= 1e5 ? (n / 1e5).toFixed(2) + "L" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(Math.round(n));
+const IST = "Asia/Kolkata";
+const timeLabel = iso => { if (!iso) return "—"; const d = new Date(iso); return isNaN(d) ? "—" : d.toLocaleTimeString("en-GB", {timeZone: IST, hour: "2-digit", minute: "2-digit", second: "2-digit"}); };
+const dateLabel = s => { if (!s || s === "None") return "—"; const d = new Date(s + "T00:00:00+05:30"); return isNaN(d) ? s : d.toLocaleDateString("en-GB", {day: "2-digit", month: "short", year: "numeric", timeZone: IST}); };
+const tag = (text, cls) => `<span class="tag ${cls}">${esc(text)}</span>`;
+const stateCls = s => ["WAITING_FOR_IMPULSE"].includes(s) ? "WAIT" : ["IMPULSE_DETECTED","PULLBACK_DETECTED"].includes(s) ? "ACTIVE"
+  : ["PULLBACK_CONFIRMED"].includes(s) ? "PULL" : ["BREAKOUT_CONFIRMED"].includes(s) ? "CONF"
+  : ["ENTRY_PENDING"].includes(s) ? "PEND" : ["POSITION_OPEN"].includes(s) ? "OPEN"
+  : ["COMPLETED"].includes(s) ? "DONE" : "BAD";
+const stateName = s => ({"WAITING_FOR_IMPULSE":"WAITING FOR IMPULSE","IMPULSE_DETECTED":"IMPULSE DETECTED","PULLBACK_DETECTED":"PULLBACK FORMING",
+  "PULLBACK_CONFIRMED":"PULLBACK CONFIRMED","BREAKOUT_CONFIRMED":"BREAKOUT CONFIRMED","ENTRY_PENDING":"ENTRY PENDING",
+  "POSITION_OPEN":"POSITION OPEN","COMPLETED":"COMPLETED","INVALIDATED":"INVALIDATED","ERROR":"ERROR"})[s] || s;
+const api = async path => { const r = await fetch(path, {cache: "no-store"}); const d = await r.json(); if (!r.ok) throw new Error(d.error || ("HTTP " + r.status)); return d; };
+const dirName = r => r.direction === "bear" ? "Bearish" : "Bullish";
+const dirCls = r => r.direction === "bear" ? "bear" : "bull";
+const rowSec = r => r.state === "INVALIDATED" ? "invalidated" : r.state === "COMPLETED" ? "completed"
+  : r.state === "POSITION_OPEN" ? "open" : r.state === "ENTRY_PENDING" ? "pending"
+  : ["BREAKOUT_CONFIRMED"].includes(r.state) ? "breakout" : "active";
+
+// ---------- stat tiles ----------
+function paintStats(d) {
+  const c = d.counts || {}, u = d.universe || {};
+  const tiles = [
+    ["Bullish leaders", u.bull ?? 0, "monitored", ""],
+    ["Bearish leaders", u.bear ?? 0, "monitored", ""],
+    ["Valid setups", c.active ?? 0, "developing", "live"],
+    ["Breakout confirmed", (c.breakout ?? 0) + (c.pending ?? 0), "today", "good"],
+    ["Entry pending", c.pending ?? 0, "next open", "warn"],
+    ["Active trades", c.trades ?? 0, "simulated", "live"],
+    ["Completed", c.done ?? 0, "today", ""],
+    ["Invalidated", c.invalidated ?? 0, "failed rules", "bad"],
+  ];
+  $("stats").innerHTML = tiles.map(([k, v, s, cls], i) => `<div class="stat ${cls} ${SEC === ["active","breakout","pending","open","invalidated","completed"][i] ? "sel" : ""}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+}
+
+// ---------- rows ----------
+function why(r) {
+  if (r.reason_text) return esc(r.reason_text);
+  const pb = r.pullback || {}, v = r.volume || {};
+  if (r.state === "PULLBACK_CONFIRMED") return "Pullback confirmed; waiting for a close beyond the impulse extreme with volume above its 20-bar average.";
+  if (r.state === "PULLBACK_DETECTED") return "Pullback is forming; the breakout close has not happened yet.";
+  if (r.state === "IMPULSE_DETECTED") return "Impulse detected; waiting for a controlled first-hour pullback.";
+  if (r.state === "WAITING_FOR_IMPULSE") return "Watching for a directional impulse from the opening range.";
+  if (r.state === "POSITION_OPEN") return "Simulated position open; stop is monitored on completed candles.";
+  return "—";
+}
+function rowHtml(r) {
+  const side = dirCls(r), pb = r.pullback || {}, imp = r.impulse || {}, v = r.volume || {}, bo = r.breakout || {}, pv = r.pivot || {};
+  const lv = r.levels || {}, tr = r.trade || {}, ltp = r.ltp ?? tr.entry_price ?? null;
+  const chg = r.pct;
+  const extreme = r.direction === "bear" ? r.opening_high : r.opening_low;
+  const openCond = r.opening_condition || "—";
+  const openTag = openCond === "HELD" ? tag("HELD", "t-ok") : openCond === "RETESTED" ? tag("RETESTED", "t-bad") : tag("MISSING", "t-bad");
+  const impTxt = imp.detected ? tag("DETECTED", "t-ok") : (r.state === "INVALIDATED" ? tag("FAILED", "t-bad") : tag("WAITING", "t-wait"));
+  const impSub = imp.detected && imp.peak != null ? `<div class="small">peak ${money(imp.peak)}</div>` : "";
+  const pbTxt = pb.state === "CONFIRMED" ? tag("CONFIRMED", "t-ok") : pb.state === "DETECTED" ? tag("FORMING", "t-warn") : tag("NONE", "t-wait");
+  const pbSub = pb.retrace != null ? `<div class="small">retrace ${(pb.retrace * 100).toFixed(0)}%${pb.candles ? " · " + pb.candles + "c" : ""}</div>` : "";
+  const vTxt = v.breakout != null ? `${vol(v.breakout)} <span class="muted">/ ${vol(v.sma)}</span>` : '<span class="muted">—</span>';
+  const vSub = v.ratio != null ? `<div class="small ${v.passed ? "up" : "down"}">${v.ratio.toFixed(2)}× ${v.passed ? "above" : "below"} SMA</div>` : "";
+  const pvTxt = pv.nearest ? `${esc(pv.nearest)} <span class="muted">${money(pv.level)}</span>` : '<span class="muted">—</span>';
+  const pvSub = pv.distance_atr != null ? `<div class="small">${pv.distance >= 0 ? "+" : ""}${pv.distance_atr.toFixed(2)} ATR</div>` : "";
+  const boTxt = bo.confirmed ? tag("CONFIRMED", "t-ok") : (r.state === "INVALIDATED" ? tag("FAILED", "t-bad") : tag("WAITING", "t-wait"));
+  const boSub = bo.confirmed && bo.price != null ? `<div class="small">close ${money(bo.price)}</div>` : "";
+  const entry = r.checks ? r.checks.entry : "—";
+  const enTxt = entry === "PENDING" ? tag("PENDING", "t-warn") : entry === "ENTERED" ? tag("ENTERED", "t-ok") : tag("—", "t-wait");
+  const enSub = tr.entry_price != null ? `<div class="small">${money(tr.entry_open ?? tr.entry_price)}${tr.entry_time ? " · " + timeLabel(new Date(tr.entry_time * 1000).toISOString()) : ""}</div>` : "";
+  let exTxt = '<span class="muted">—</span>', exSub = "";
+  if (tr.status === "CLOSED") {
+    exTxt = tag(tr.exit_reason || "CLOSED", tr.net_r > 0 ? "t-ok" : "t-bad");
+    exSub = `<div class="small ${tr.net_r > 0 ? "up" : "down"}">${tr.net_r > 0 ? "+" : ""}${tr.net_r}R · ${esc(tr.exit_text || "")}</div>`;
+  } else if (tr.status === "OPEN") {
+    exTxt = tag("OPEN", "t-mid");
+    const risk = Math.abs((tr.entry_price || 0) - (tr.initial_stop || 0)) || 1e-9;
+    const unr = ltp != null && tr.entry_price != null ? (tr.side > 0 ? ltp - tr.entry_price : tr.entry_price - ltp) / risk : null;
+    exSub = `<div class="small">${unr != null ? (unr > 0 ? "+" : "") + unr.toFixed(2) + "R live" : ""}${tr.initial_stop != null ? " · SL " + money(tr.initial_stop) : ""}</div>`;
+  }
+  const lvStr = r.direction === "bear" ? `high ${money(r.opening_high)}` : `low ${money(r.opening_low)}`;
+  return `<tr class="row" data-sym="${esc(r.symbol)}" title="Open the ${esc(r.symbol)} chart with ORH_PB markers">
+    <td class="rk">#${r.leader_rank ?? "—"}</td>
+    <td><button class="sym" data-sym="${esc(r.symbol)}">${esc(r.symbol)}</button></td>
+    <td><span class="side ${side}">${dirName(r).toUpperCase()}</span></td>
+    <td class="ltp">${ltp != null ? money(ltp) : "—"}</td>
+    <td class="pct ${chg > 0 ? "up" : chg < 0 ? "down" : "muted"}">${pct(chg)}</td>
+    <td class="mono">${extreme != null ? money(extreme) : "—"}<div class="small">${lvStr}</div></td>
+    <td>${openTag}</td>
+    <td>${impTxt}${impSub}</td>
+    <td>${pbTxt}${pbSub}</td>
+    <td class="mono">${vTxt}${vSub}</td>
+    <td>${pvTxt}${pvSub}</td>
+    <td>${boTxt}${boSub}</td>
+    <td>${enTxt}${enSub}</td>
+    <td>${exTxt}${exSub}</td>
+    <td class="state ${stateCls(r.state)}">${stateName(r.state)}</td>
+    <td class="why">${why(r)}</td>
+  </tr>`;
+}
+
+const SECTIONS = [
+  ["active", "Active setups", "opening intact · impulse / pullback forming"],
+  ["breakout", "Breakout confirmed", "close through the impulse extreme with volume"],
+  ["pending", "Entry pending", "fill is the next 5-minute candle's open"],
+  ["open", "Active trades", "simulated, stop monitored on completed candles"],
+  ["invalidated", "Invalidated", "the rule that ended the setup is shown on the right"],
+  ["completed", "Completed today", "closed by Supertrend, fixed candles or the session close"],
+];
+function paintRows(d) {
+  const rows = (d.rows || []).filter(r =>
+    (SIDE === "all" || r.direction === SIDE) &&
+    (!STATE || r.state === STATE) &&
+    (SEC === "all" || rowSec(r) === SEC));
+  $("shown").textContent = `${rows.length} of ${(d.rows || []).length} rows shown`;
+  if (!rows.length) {
+    $("rows").innerHTML = `<tr><td colspan="16"><div class="empty">${d.error ? esc(d.error) : (d.rows && d.rows.length ? "No setups match this filter." : "No leader rows yet. The Smart Money feed may still be warming up.")}</div></td></tr>`;
+    return;
+  }
+  const groups = SEC === "all" ? SECTIONS : SECTIONS.filter(([k]) => k === SEC);
+  const out = [];
+  for (const [key, title, hint] of groups) {
+    const list = rows.filter(r => rowSec(r) === key);
+    if (!list.length) continue;
+    out.push(`<tr class="sec"><td colspan="16">${title}<span class="cnt">${list.length}</span><span class="hint">${hint}</span></td></tr>`);
+    list.sort((a, b) => (a.leader_rank || 999) - (b.leader_rank || 999) || String(a.symbol).localeCompare(String(b.symbol)));
+    list.forEach(r => out.push(rowHtml(r)));
+  }
+  $("rows").innerHTML = out.join("");
+  $("rows").querySelectorAll("tr.row").forEach(tr => {
+    tr.onclick = e => {
+      const sym = tr.dataset.sym;
+      if (!sym) return;
+      e.preventDefault();
+      if (window.labShow) { window.labShow(sym, "orh_pb", "5m"); return; }
+      // the Smart page has not been opened yet: remember the request, switch
+      // there, and let it open the chart once its code is mounted
+      window.__pendingLab = {sym, strat: "orh_pb", tf: "5m"};
+      location.hash = "#/smart";
+    };
+  });
+}
+
+// ---------- page state ----------
+function paint(d) {
+  LAST = d;
+  const m = d.market || {};
+  const active = !!m.active, open = !!m.open;
+  const dot = $("dot"), stat = $("stat");
+  dot.className = "dot " + (active ? "live" : open ? "stale" : "closed");
+  stat.textContent = active ? "LIVE" : (m.status || "").toUpperCase() || (open ? "OPEN" : "CLOSED");
+  $("session").textContent = "session " + dateLabel(d.session_date);
+  $("updated").textContent = d.updated ? "updated " + timeLabel(d.updated) + " IST" : "not updated yet";
+  const u = d.universe || {};
+  $("uni").textContent = `universe ${u.total ?? 0} · ${u.bull ?? 0} bull / ${u.bear ?? 0} bear`;
+  $("src").textContent = u.source ? "leaders: " + u.source : "leaders: —";
+  $("clock").textContent = (m.ist ? timeLabel(m.ist) : new Date().toLocaleTimeString("en-GB", {timeZone: IST, hour: "2-digit", minute: "2-digit"})) + " IST";
+  paintStats(d);
+  paintRows(d);
+  const notes = [];
+  if (d.error) notes.push(`<div class="note err"><b>Live state:</b> ${esc(d.error)}</div>`);
+  (d.limitations || []).forEach(t => notes.push(`<div class="note">${esc(t)}</div>`));
+  $("notes").innerHTML = notes.join("");
+}
+
+async function load() {
+  try {
+    const d = await api("/api/vishal/state");
+    paint(d);
+  } catch (e) {
+    $("stat").textContent = "OFFLINE";
+    $("dot").className = "dot stale";
+    $("notes").innerHTML = `<div class="note err"><b>Could not read the strategy:</b> ${esc(e.message)}</div>`;
+  }
+  schedule();
+}
+function schedule() {
+  clearTimeout(TIMER);
+  if (!ACTIVE) return;
+  const active = LAST && LAST.market && LAST.market.active;
+  TIMER = setTimeout(load, active ? 25000 : 180000);
+}
+
+// ---------- filters ----------
+document.querySelectorAll("[data-side]").forEach(b => b.onclick = () => {
+  SIDE = b.dataset.side;
+  document.querySelectorAll("[data-side]").forEach(x => x.classList.toggle("on", x === b));
+  if (LAST) paint(LAST);
+});
+document.querySelectorAll("[data-sec]").forEach(b => b.onclick = () => {
+  SEC = b.dataset.sec;
+  document.querySelectorAll("[data-sec]").forEach(x => x.classList.toggle("on", x === b));
+  if (LAST) { paintStats(LAST); paintRows(LAST); }
+});
+$("stateSel").onchange = e => { STATE = e.target.value; if (LAST) paintRows(LAST); };
+$("refresh").onclick = () => load();
+
+// ---------- backtest ----------
+function brGroup(title, rows) {
+  rows = (rows || []).slice(0, 8);
+  if (!rows.length) return "";
+  return `<div class="bg"><div class="k">${esc(title)}</div><table>${rows.map(x => {
+    const nr = Number(x.net_r || 0);
+    return `<tr><td>${esc(x.bucket)}</td><td>${x.n ?? "—"}</td><td>${x.win_rate ?? "—"}%</td><td class="${nr >= 0 ? "up" : "down"}">${(nr > 0 ? "+" : "") + nr}R</td></tr>`;
+  }).join("")}</table></div>`;
+}
+function renderBreak(r) {
+  const b = r.breakdowns || {}, wf = r.walk_forward || [];
+  const grids = ["direction", "leader_rank", "entry_time", "volatility", "month", "sector"]
+    .map(k => brGroup(k.replace("_", " "), b[k])).join("");
+  const wfh = wf.length ? `<div class="bg"><div class="k">Walk-forward (3 folds)</div><table>${wf.map(x => {
+    const nr = Number((x.metrics || {}).net_r || 0);
+    return `<tr><td>Fold ${x.fold}</td><td>${esc(x.from)}→${esc(x.to)}</td><td>${(x.metrics || {}).n ?? "—"}</td><td class="${nr >= 0 ? "up" : "down"}">${(nr > 0 ? "+" : "") + nr}R</td></tr>`;
+  }).join("")}</table></div>` : "";
+  if (!grids && !wfh) return "";
+  return `<details><summary>Breakdowns &amp; walk-forward</summary><div class="bgrid">${grids}${wfh}</div></details>`;
+}
+$("btToggle").onclick = () => {
+  const el = $("bt");
+  el.style.display = el.style.display === "none" ? "block" : "none";
+  if (el.style.display === "block") el.scrollIntoView({behavior: "smooth", block: "start"});
+};
+$("btRun").onclick = async () => {
+  const btn = $("btRun"), out = $("btOut");
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Running';
+  $("btBreak").innerHTML = "";
+  out.innerHTML = '<span class="muted">Running the baseline over the cached 5-minute history. This can take a few minutes.</span>';
+  const q = new URLSearchParams({
+    universe: $("btUni").value, exit: $("btExit").value, max: String($("btMax").value || 25),
+    start: $("btStart").value || "", end: $("btEnd").value || "", download: "1",
+  });
+  try {
+    const r = await api("/api/vishal/backtest?" + q);
+    if (r.error) throw new Error(r.error);
+    const m = r.metrics || {}, c = r.coverage || {};
+    const mm = [
+      ["Trades", m.n ?? "—"], ["Win rate", m.win_rate != null ? m.win_rate + "%" : "—"],
+      ["Net R", m.net_r != null ? (m.net_r > 0 ? "+" : "") + m.net_r : "—"],
+      ["Profit factor", m.profit_factor ?? "—"], ["Expectancy", m.expectancy_r != null ? m.expectancy_r + "R" : "—"],
+      ["Avg winner", m.avg_winner_r != null ? m.avg_winner_r + "R" : "—"], ["Avg loser", m.avg_loser_r != null ? m.avg_loser_r + "R" : "—"],
+      ["Max DD", m.max_dd_r != null ? m.max_dd_r + "R" : "—"], ["Avg hold", m.avg_hold_min != null ? m.avg_hold_min + "m" : "—"],
+      ["MFE", m.avg_mfe_r != null ? m.avg_mfe_r + "R" : "—"], ["MAE", m.avg_mae_r != null ? m.avg_mae_r + "R" : "—"],
+      ["MFE captured", m.mfe_captured != null ? m.mfe_captured + "%" : "—"],
+      ["After 3 bars", m.return_3_pct != null ? m.return_3_pct + "%" : "—"],
+      ["After 5 bars", m.return_5_pct != null ? m.return_5_pct + "%" : "—"],
+      ["Trades / day", m.trades_per_day ?? "—"], ["Max consec. losses", m.max_consec_losses ?? "—"],
+    ];
+    out.innerHTML = `<div class="grid">${mm.map(([k, v]) => `<div class="m"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("")}</div>
+      <div class="cov">Coverage ${c.symbols ?? 0} symbols · ${c.sessions ?? 0} sessions · ${num(c.bars)} bars · ${esc(c.first_session || "—")} → ${esc(c.last_session || "—")} · IS ${m.n ? (r.is || {}).n : 0} / OOS ${(r.oos || {}).n || 0}</div>
+      ${(r.limitations || []).map(t => `<div class="lim">• ${esc(t)}</div>`).join("")}
+      <div class="lim" style="margin-top:6px">Research measurement of fixed rules · not a profitability claim.</div>`;
+    $("btBreak").innerHTML = renderBreak(r);
+  } catch (e) {
+    out.innerHTML = `<div class="note err" style="margin:0"><b>Backtest failed:</b> ${esc(e.message)}</div>`;
+  }
+  btn.disabled = false; btn.textContent = "Run backtest";
+};
+
+$("btExp").onclick = async () => {
+  const btn = $("btExp");
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Comparing';
+  $("btBreak").innerHTML = '<div class="note">Running baseline + E1–E8 over the same symbols and dates. Nine backtests can take several minutes; results are stored under <span class="mono">data/vishal/backtests/</span>.</div>';
+  const q = new URLSearchParams({
+    max: String($("btMax").value || 10), start: $("btStart").value || "", end: $("btEnd").value || "", download: "1",
+  });
+  try {
+    const r = await api("/api/vishal/experiments?" + q);
+    if (r.error) throw new Error(r.error);
+    const res = r.results || {};
+    $("btBreak").innerHTML = `<div class="bgrid">${Object.entries(res).map(([k, v]) => {
+      const m = v.metrics || {}, nr = Number(m.net_r || 0);
+      return `<div class="bg"><div class="k">${esc(k)} · ${esc(v.label)}</div><table>
+        <tr><td>Trades</td><td>${m.n ?? "—"}</td></tr>
+        <tr><td>Win rate</td><td>${m.win_rate != null ? m.win_rate + "%" : "—"}</td></tr>
+        <tr><td>Net R</td><td class="${nr >= 0 ? "up" : "down"}">${(nr > 0 ? "+" : "") + nr}R</td></tr>
+        <tr><td>Expectancy</td><td>${m.expectancy_r != null ? m.expectancy_r + "R" : "—"}</td></tr>
+      </table></div>`;
+    }).join("")}</div><div class="lim" style="margin-top:6px">Same data window for every experiment. E3/E4 change the universe and the rule set, so read them as ablations, not alternative strategies.</div>`;
+  } catch (e) {
+    $("btBreak").innerHTML = `<div class="note err" style="margin:0"><b>Experiments failed:</b> ${esc(e.message)}</div>`;
+  }
+  btn.disabled = false; btn.textContent = "Compare E1-E8";
+};
+
+// ---------- lifecycle ----------
+window.__parts = window.__parts || {};
+window.__parts.vishal = {
+  show() { ACTIVE = true; load(); },
+  hide() { ACTIVE = false; clearTimeout(TIMER); TIMER = null; }
+};
+load();
+</script>
+</body>
+</html>

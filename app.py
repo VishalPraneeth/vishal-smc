@@ -28,6 +28,8 @@ from lab import swing_live as SW
 from lab import research as RS
 from lab.strategies import STRATEGIES
 from leaders import service as ML
+from vishal import backtest as VB
+from vishal import live as V
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8810
@@ -521,6 +523,43 @@ class Handler(SimpleHTTPRequestHandler):
                 except ValueError:
                     since = 0
                 return self.send_json(ML.bars((q.get("syms") or "").split(","), since))
+            # Vishal's Strategy: Opening Range Hold + Pullback Breakout
+            if u.path == "/api/vishal/state":
+                return self.send_json(V.payload())
+            if u.path == "/api/vishal/events":
+                return self.send_json(V.events(int(q.get("limit") or 300)))
+            if u.path == "/api/vishal/config":
+                from vishal.config import EXPERIMENTS, EXITS, VOLUME_MULTS
+                return self.send_json({"config": V.CFG.to_dict(), "exits": EXITS, "volume_mults": list(VOLUME_MULTS),
+                                       "experiments": {k: {"label": v["label"], "universe": v.get("universe", "auto"),
+                                                           "exit": v.get("exit", "st2")} for k, v in EXPERIMENTS.items()}})
+            if u.path == "/api/vishal/backtest":
+                symbols = [s.strip().upper() for s in (q.get("symbols") or "").split(",") if s.strip()] or None
+                try:
+                    top = max(1, min(int(q.get("top") or 20), 50))
+                    cap = max(1, min(int(q.get("max") or 25), 100))
+                    rep = VB.run(symbols=symbols, start=q.get("start") or None, end=q.get("end") or None,
+                                 exit_mode=(q.get("exit") or None) or None, universe=q.get("universe") or "auto",
+                                 top_n=top, max_symbols=None if symbols else cap,
+                                 allow_download=q.get("download", "1") == "1", save=q.get("save", "1") == "1",
+                                 name=q.get("name") or None)
+                except Exception as e:
+                    return self.send_json({"error": f"{type(e).__name__}: {e}"}, 500)
+                return self.send_json(rep)
+            if u.path == "/api/vishal/experiments":
+                try:
+                    cap = max(1, min(int(q.get("max") or 10), 40))
+                    res = VB.experiments(start=q.get("start") or None, end=q.get("end") or None,
+                                         max_symbols=cap, allow_download=q.get("download") == "1")
+                except Exception as e:
+                    return self.send_json({"error": f"{type(e).__name__}: {e}"}, 500)
+                return self.send_json({"built": M.now_ist().isoformat(timespec="seconds"), "results": res})
+            if u.path == "/api/vishal/trades":
+                try:
+                    return self.send_json(V.trades_for(q.get("sym", "").upper(), q.get("exit") or None,
+                                                       q.get("tf") or "5m", q.get("start") or None, q.get("end") or None))
+                except Exception as e:
+                    return self.send_json({"error": f"{type(e).__name__}: {e}"}, 500)
             # Research note under the stock chart
             if u.path == "/api/research":
                 sym = q.get("sym", "").upper()
@@ -530,12 +569,20 @@ class Handler(SimpleHTTPRequestHandler):
             # Strategy Lab
             if u.path == "/api/lab/trades":
                 sym = q.get("sym", "NIFTY").upper()
+                if q.get("strat") == "orh_pb":
+                    if sym in LV.B.INDICES:
+                        return self.send_json({"trades": [], "orh": True, "strat": "orh_pb",
+                                               "note": "ORH_PB is an intraday stock strategy; it is not run on indices."})
+                    return self.send_json(V.trades_for(sym, q.get("exit") or None, q.get("tf") or "5m"))
                 if sym not in LV.B.INDICES:          # stocks: swing system only
                     return self.send_json(SW.trades_for(sym, q.get("strat") or None, q.get("exit") or None))
                 if q.get("tf") == "1d":
                     return self.send_json({"trades": [], "note": "Index: the intraday system runs on the 5m chart."})
             if u.path == "/api/lab/swing":
-                return self.send_json(SW.summary())
+                s = SW.summary()
+                s["list"] = ["orh_pb"] + [x for x in (s.get("list") or []) if x != "orh_pb"]
+                s["orh_exits"] = dict(V.EXITS)      # ORH exits apply only to orh_pb
+                return self.send_json(s)
             if u.path == "/api/lab/trades":
                 return self.send_json(LV.chart_trades(q.get("sym", "NIFTY").upper(), q.get("tf", "5m"), q.get("strat") or None,
                                                       q.get("trend") or None, q.get("exit") or None))
@@ -587,6 +634,7 @@ def boot():
     threading.Thread(target=F.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=LV.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=SW.run, kwargs={"log": log}, daemon=True).start()
+    threading.Thread(target=V.run, kwargs={"log": log}, daemon=True).start()
 
 
     def slow():

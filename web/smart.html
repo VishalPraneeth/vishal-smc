@@ -833,13 +833,14 @@ function levels() {
 // ---------- trades on the chart: the swing system on stocks, the intraday system on Nifty / indices ----------
 const IDX = new Set(["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"]);
 const isIdx = s => IDX.has(s) || String(s || "").startsWith("^");
-let SLIST = null, SEXITS = {}, TLIST = null, TR = null, TSTRAT = "candidate", TEXIT = "", TH = null, TT0 = 0, SMK = [], TSEQ = 0;
+let SLIST = null, SEXITS = {}, SORHEXITS = {}, TLIST = null, TR = null, TSTRAT = "candidate", TEXIT = "", TH = null, TT0 = 0, SMK = [], TSEQ = 0;
 LAY.trades = false;            // off when a chart opens from Smart Money / Sector Map; the Trades button (or the Lab) turns it on
 function tbtn(on) { const b = document.querySelector('#mlay [data-l="trades"]'); if (b) b.classList.toggle("on", on); $("tstrat").parentElement.style.display = on ? "" : "none"; }
 function tlevels() {
   if (!LAY.trades || !TR || TR.sym !== MSYM) return [];
   const lv = [];
   (TR.trades || []).filter(t => t.status !== "CLOSED").forEach(t => lv.push(t.stop, t.target ?? t.p_in, t.p_in));
+  (TR.lines || []).forEach(l => lv.push(l.price));
   if (TR.state && TR.state.state === "FORMING") lv.push(TR.state.stop, TR.state.target);
   return lv.filter(v => v != null && isFinite(v));
 }
@@ -857,10 +858,11 @@ async function tload() {
   const seq = ++TSEQ, sym = MSYM, tf = MTF, idx = isIdx(sym);
   try {
     if (idx && !TLIST) TLIST = (await (await fetch("/api/lab/summary")).json()).list || [];
-    if (!idx && !SLIST) { const s = await (await fetch("/api/lab/swing")).json(); SLIST = s.list || []; SEXITS = s.exits || {}; }
+    if (!idx && !SLIST) { const s = await (await fetch("/api/lab/swing")).json(); SLIST = s.list || []; SEXITS = s.exits || {}; SORHEXITS = s.orh_exits || {}; }
     const list = (idx ? TLIST : SLIST) || [];
     if (TSTRAT !== "candidate" && !list.includes(TSTRAT)) TSTRAT = "candidate";
-    if (TEXIT && !(idx ? ["rr15", "rr2", "rr3", "trail", "eod"].includes(TEXIT) : SEXITS[TEXIT])) TEXIT = "";
+    const exitSet = TSTRAT === "orh_pb" ? SORHEXITS : SEXITS;
+    if (TEXIT && !(idx ? ["rr15", "rr2", "rr3", "trail", "eod"].includes(TEXIT) : exitSet[TEXIT])) TEXIT = "";
     tsel(idx);
     const q = new URLSearchParams({sym, tf, strat: TSTRAT === "candidate" ? "" : TSTRAT, exit: TEXIT});
     const r = await (await fetch("/api/lab/trades?" + q)).json();
@@ -874,9 +876,13 @@ async function tload() {
 }
 function tsel(idx) {
   const list = (idx ? TLIST : SLIST) || [];
+  const label = s => s === "orh_pb" ? "★ Intraday · ORH Pullback Breakout"
+    : (idx ? "Intraday · " : "Swing · ") + esc(s);
   $("tstrat").innerHTML = (idx ? `<option value="candidate">★ Nifty intraday · Index ORB</option>` : `<option value="candidate">★ Swing system · VCP</option>`) +
-    list.map(s => `<option value="${esc(s)}">${idx ? "Intraday · " : "Swing · "}${esc(s)}</option>`).join("");
-  $("texit").innerHTML = '<option value="">Default exit</option>' + (idx ? [["rr15", "Target 1.5R"], ["rr2", "Target 2R"], ["rr3", "Target 3R"], ["trail", "Trailing stop"], ["eod", "Hold to 15:15"]] : Object.entries(SEXITS))
+    list.map(s => `<option value="${esc(s)}">${label(s)}</option>`).join("");
+  const exitList = idx ? [["rr15", "Target 1.5R"], ["rr2", "Target 2R"], ["rr3", "Target 3R"], ["trail", "Trailing stop"], ["eod", "Hold to 15:15"]]
+    : Object.entries(TSTRAT === "orh_pb" ? SORHEXITS : SEXITS);
+  $("texit").innerHTML = '<option value="">Default exit</option>' + exitList
     .map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
   $("tstrat").value = TSTRAT; $("texit").value = TEXIT;
 }
@@ -892,10 +898,15 @@ setInterval(() => {
 function tmarks() {
   if (!MS || !MD) return;
   const have = new Set(MD.candles.map(c => c.time)), m = SMK.filter(k => have.has(k.time));
-  if (LAY.trades && TR && TR.trades && TR.sym === MSYM) TR.trades.forEach(t => {
-    if (have.has(t.t_in)) m.push({time: t.t_in, position: t.side > 0 ? "belowBar" : "aboveBar", color: "#2563eb", shape: t.side > 0 ? "arrowUp" : "arrowDown", text: t.side > 0 ? "BUY" : "SELL"});
-    if (t.status === "CLOSED" && have.has(t.t_out)) m.push({time: t.t_out, position: t.side > 0 ? "aboveBar" : "belowBar", color: t.R > 0 ? "#22a05a" : "#dc3f54", shape: "circle", text: (t.R > 0 ? "+" : "") + t.R + "R"});
-  });
+  if (LAY.trades && TR && TR.sym === MSYM) {
+    if (TR.orh && TR.markers && TR.markers.length) {
+      // the ORH adapter already sends breakout / entry / exit markers
+      TR.markers.filter(k => have.has(k.time)).forEach(k => m.push({...k}));
+    } else if (TR.trades) TR.trades.forEach(t => {
+      if (have.has(t.t_in)) m.push({time: t.t_in, position: t.side > 0 ? "belowBar" : "aboveBar", color: "#2563eb", shape: t.side > 0 ? "arrowUp" : "arrowDown", text: t.side > 0 ? "BUY" : "SELL"});
+      if (t.status === "CLOSED" && have.has(t.t_out)) m.push({time: t.t_out, position: t.side > 0 ? "aboveBar" : "belowBar", color: t.R > 0 ? "#22a05a" : "#dc3f54", shape: "circle", text: (t.R > 0 ? "+" : "") + t.R + "R"});
+    });
+  }
   m.sort((a, b) => a.time - b.time);
   MS.setMarkers(m);
 }
@@ -944,6 +955,26 @@ function tdraw(x, pw) {
     }
     x.globalAlpha = 1;
   });
+  // ORH_PB levels: the opening extreme, the pullback breakout level and the initial stop
+  if (TR.orh && TR.lines && TR.lines.length) {
+    const ts2 = MC.timeScale();
+    TR.lines.forEach(l => {
+      const y = MS.priceToCoordinate(l.price);
+      if (y == null) return;
+      let x1 = ts2.timeToCoordinate(l.from_t), x2 = ts2.timeToCoordinate(l.to_t);
+      x1 = x1 == null ? 0 : Math.max(0, x1);
+      x2 = x2 == null ? pw : Math.min(pw, x2);
+      if (x2 <= x1) return;
+      x.strokeStyle = l.color || "#64748b"; x.lineWidth = 1; x.setLineDash(l.dash || [3, 3]);
+      x.beginPath(); x.moveTo(x1, Math.round(y) + .5); x.lineTo(x2, Math.round(y) + .5); x.stroke(); x.setLineDash([]);
+      if (l.label) {
+        x.font = "600 8.5px JetBrains Mono, monospace";
+        const w = x.measureText(l.label).width + 6, lx = Math.min(x2 - w, pw - w - 2);
+        x.fillStyle = "rgba(255,255,255,.82)"; x.fillRect(lx, y - 11, w, 10);
+        x.fillStyle = l.color || "#64748b"; x.textBaseline = "middle"; x.fillText(l.label, lx + 3, y - 6);
+      }
+    });
+  }
 }
 function rrbar(entry, stop, target) {
   const risk = Math.abs(entry - stop), rew = target != null ? Math.abs(target - entry) : null;
@@ -971,17 +1002,18 @@ function tpanel() {
     return;
   }
   if (!TR || TR.sym !== MSYM) { el.innerHTML = '<div class="tt"><span>TRADES</span></div><div class="muted" style="font-size:11px;margin-top:4px">Loading…</div>'; return; }
-  const head = `<div class="tt"><span>${TR.swing ? "SWING SYSTEM" : "NIFTY INTRADAY"}</span><span>${TR.cost_pct ? "after " + TR.cost_pct + "% costs" : ""}</span></div>`;
+  const head = `<div class="tt"><span>${TR.orh ? "VISHAL'S ORH_PB" : TR.swing ? "SWING SYSTEM" : "NIFTY INTRADAY"}</span><span>${TR.cost_pct ? "after " + TR.cost_pct + "% costs" : ""}</span></div>`;
   if (TR.note || TR.error) { el.innerHTML = head + `<div class="muted" style="font-size:11px;margin-top:4px">${esc(TR.note || TR.error)}</div>`; return; }
   const s = TR.summary || {}, list = TR.trades.map((t, i) => [t, i]).reverse();
   const tm = t => new Date(t * 1000).toLocaleString("en-IN", TR.swing ? {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit"} : {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"});
   const hold = TR.days_held && TR.days_held.length ? Math.round(TR.days_held.reduce((a, b) => a + b, 0) / TR.days_held.length) : null;
-  el.innerHTML = head + `<div class="tn">${TR.candidate ? "★ " : ""}${esc(TR.strat)} <span class="muted">· ${TR.swing ? "exit " + esc(TR.exit_name) : ({rr15: "target 1.5R", rr2: "target 2R", rr3: "target 3R", trail: "trailing stop", eod: "hold to 15:15"})[TR.exit]}</span></div>
+  const ORHEXITS = {st2: "Supertrend ×2.0", st25: "Supertrend ×2.5", c3: "fixed 3 candles", c5: "fixed 5 candles", atr_trail: "ATR trailing", structure: "opposite structure", session: "session close"};
+  el.innerHTML = head + `<div class="tn">${TR.candidate ? "★ " : ""}${esc(TR.strat)} <span class="muted">· ${TR.orh ? esc(ORHEXITS[TR.exit] || TR.exit) : TR.swing ? "exit " + esc(TR.exit_name) : ({rr15: "target 1.5R", rr2: "target 2R", rr3: "target 3R", trail: "trailing stop", eod: "hold to 15:15"})[TR.exit]}${TR.orh ? " · all ORH signals on this symbol" : ""}</span></div>
     ${TR.swing ? tstate(TR.state) : ""}
     <div class="ts"><div>Trades<b>${s.n || 0}</b></div><div>Win rate<b>${s.win != null ? s.win + "%" : "–"}</b></div><div>Net<b class="${(s.totR || 0) >= 0 ? "up" : "down"}">${(s.totR || 0) > 0 ? "+" : ""}${s.totR || 0}R</b></div>
       ${TR.swing ? `<div>Sum of trades<b class="${(s.pct || 0) >= 0 ? "up" : "down"}">${(s.pct || 0) > 0 ? "+" : ""}${s.pct || 0}%</b></div><div>Avg / trade<b class="${(s.avgR || 0) >= 0 ? "up" : "down"}">${s.avgR != null ? (s.avgR > 0 ? "+" : "") + s.avgR + "R" : "–"}</b></div><div>Avg hold<b>${hold != null ? hold + "d" : "–"}</b></div>` : ""}</div>
     <div class="tl">${list.map(([t, i]) => `<div class="tr ${t.status !== "CLOSED" ? "live" : ""}" data-i="${i}"><span>${tm(t.t_in)} <b class="${t.side > 0 ? "up" : "down"}">${t.side > 0 ? "LONG" : "SHORT"}</b></span><span>${t.status === "CLOSED" ? `${t.p_in} → ${t.p_out} <b class="${t.R > 0 ? "up" : "down"}">${t.R > 0 ? "+" : ""}${t.R}R${t.pct != null ? ` ${t.pct > 0 ? "+" : ""}${t.pct}%` : ""}</b>` : `<b style="color:#2563eb">${t.status}</b> ${t.p_in} · SL ${t.stop}`}</span></div>`).join("") || '<div class="muted" style="font-size:11px;margin:4px 0">No trades for this strategy in the history.</div>'}</div>
-    ${TR.swing ? `<div class="warn" style="background:#e8f6ee;color:#17603a">Backtest of fixed rules on your own data, after delivery costs. Past results do not predict future returns. Not a recommendation: decide for yourself.</div>` : `<div class="warn">Nifty intraday: paper trading only. It was about break-even over 3 years after costs.</div>`}`;
+    ${TR.orh ? `<div class="warn">ORH_PB: paper trading only. The overlay shows every ORH signal on this symbol over the cached 5-minute history; the live screen restricts entries to the leader universe. Fixed rules, after intraday costs; not a recommendation.</div>` : TR.swing ? `<div class="warn" style="background:#e8f6ee;color:#17603a">Backtest of fixed rules on your own data, after delivery costs. Past results do not predict future returns. Not a recommendation: decide for yourself.</div>` : `<div class="warn">Nifty intraday: paper trading only. It was about break-even over 3 years after costs.</div>`}`;
   el.querySelectorAll(".tr").forEach(r => {
     const t = TR.trades[+r.dataset.i];
     if (MD && MD.candles.length && t.t_in < MD.candles[0].time) { r.style.opacity = .55; r.title = "Older than this chart's history"; }
@@ -1079,6 +1111,15 @@ function rdraw() {
 }
 
 window.labShow = (sym, strat, tf) => { TSTRAT = strat || "candidate"; TEXIT = ""; LAY.trades = true; MSYM = sym; MTF = tf || (isIdx(sym) ? "5m" : "1d"); $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); startMq(); };
+function openPendingLab() {
+  const p = window.__pendingLab;
+  if (!p) return;
+  window.__pendingLab = null;
+  try { window.labShow(p.sym, p.strat, p.tf); } catch (e) { window.__pendingLab = p; }
+}
+// arrived from Vishal's screen before this page was ever mounted
+openPendingLab();
+setTimeout(openPendingLab, 500);
 // ---------- lifecycle for the tabbed shell ----------
 window.__parts = window.__parts || {};
 window.__parts.smart = {

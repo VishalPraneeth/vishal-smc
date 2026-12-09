@@ -386,6 +386,86 @@ market-data connection or WebSocket is opened. Each slot's LIVE/STALE state uses
 the feed age plus the per-symbol quote age (≤180 s); stale quotes are never
 labelled LIVE.
 
+### 5.6 `vishal/` — ORH Pullback Breakout
+
+The **Vishal's Strategy Live** screen implements one intraday stock strategy,
+`ORH_PB` (Opening Range Hold + Pullback Breakout, 5 m), and integrates it with
+the existing Lab/chart surfaces. It never ranks stocks itself: the live universe
+is the existing `leaders.service` bull/bear list (top 20 each, de-duplicated),
+and the historical universe is either a persisted snapshot or a reconstruction
+of the same `sm.feed` formula from bars available at the selection time.
+
+| Module | Responsibility |
+|---|---|
+| `vishal/config.py` | `ORHConfig` defaults (explicitly *initial assumptions*), exit modes, volume multipliers, experiment definitions E1–E8 |
+| `vishal/session.py` | Pure mirrored state machine: opening extreme, impulse, first-hour pullback, volume/body breakout, next-open execution, exits, MFE/MAE, reason codes |
+| `vishal/rankings.py` | Point-in-time snapshot save/list/as-of, reconstruction without future bars, de-duplicated top-N selection |
+| `vishal/backtest.py` | Intraday adapter over `lab.bars`, cost/slippage conventions, metrics/breakdowns, coverage/limitations, experiments, CLI |
+| `vishal/live.py` | Live service over `sm.feed.candles` + `leaders.service`, boundary-aligned cache, session reset, events/trades persistence, chart bridge |
+| `vishal/events.py` | Idempotent JSON event log plus `NullNotifier`/`MemoryNotifier` dispatcher seam for future push notifications |
+
+Rules implemented (defaults marked as assumptions in the config):
+
+- Opening reference is the first completed 5 m candle (09:15–09:20 IST): its low
+  for a bullish setup, its high for bearish. **NO RETEST**: any later wick at or
+  through that extreme invalidates the session. The reference is never reset.
+- A directional impulse must be established in the first hour; a controlled
+  pullback must also form in the first hour, but the breakout may happen later.
+  Impulse size, pullback candle count, retracement and ATR depth are configurable.
+- The breakout level is the pullback structure extreme (pullback high for longs,
+  pullback low for shorts). A failed breakout candle becomes part of that
+  structure and can extend it.
+- Breakout requires a completed close beyond the level, the correct body
+  direction, and volume **strictly greater** than the 20-bar SMA (default
+  1.0×; 1.2×/1.5×/2.0× are configurable). Pivots are context only unless E8.
+- Entry is the **next candle's actual open** plus modelled slippage/costs. A
+  missing next candle yields `ENTRY_PENDING`/`NO_NEXT_CANDLE`, never a fill.
+- Default exit is the existing Supertrend ×2.0 from `lab.features`; ×2.5, fixed
+  3/5 candles, ATR trailing, opposite structure and session close are options.
+  Stops are checked before exits, gaps fill at the worse open, and the session
+  is force-closed at 15:25 IST. No overnight positions or pyramiding.
+- Every trade stores return after 3/5 candles, MFE/MAE, exit return, holding
+  time, cost breakdown and config version.
+
+Historical selection:
+
+1. Persisted snapshots are stored per timestamp under `data/vishal_rankings/`
+   and the latest one **before** the session's selection time (default 09:20) is
+   used.
+2. If none exists, the ranking is reconstructed with the same formula the live
+   feed uses (`from_open`, `disp = from_open / previous-day range`) from 5 m bars
+   whose start is strictly before the selection time. The result is labelled
+   `reconstructed`, and the backtest says so in its limitations. No bar at or
+   after the selection boundary, and never a later session, can enter.
+3. `universe=reconstruct_signal` re-checks the ranking at each breakout candle's
+   close; `universe=all` deliberately scans every cached F&O symbol for E4.
+
+Live processing consumes the shared `sm.feed` cache only. Completed candles are
+filtered with a 5-second grace; a boundary-aligned per-symbol cache and
+`FETCH_PER_TICK=12` spread the 40 chart pulls over a candle boundary instead of
+refetching everything on each UI poll. Duplicate candles keep the last copy,
+event/trade keys are idempotent, and a session change clears all opening-range,
+pullback, precompute and pending-entry state. Open simulated trades stay on
+screen if a symbol drops out of the current leader list.
+
+`vishal/events.py` persists `OPENING_RANGE_CAPTURED`, `IMPULSE_DETECTED`,
+`PULLBACK_DETECTED/CONFIRMED`, `BREAKOUT_CONFIRMED`, `ENTRY_PENDING`,
+`ENTRY_EXECUTED`, `EXIT_TRIGGERED`, `TRADE_COMPLETED` and `SETUP_INVALIDATED`.
+The dispatcher interface is a no-op in this build; no notification or order is
+ever sent.
+
+The chart bridge (`vishal/live.py:trades_for`) reuses the real backtest engine
+for the symbol and adds `orh`, `markers` and `lines` to the existing trade
+payload, so `web/smart.html` can draw the breakout, entry, exit, opening
+extreme, pullback level and initial stop without a second chart or indicator
+stack. The same strategy is exposed in the Lab strategy dropdown as `orh_pb`.
+
+Backtesting is honest about its data: Yahoo 5 m history is short (~60 days),
+5 m bars are only downloaded when `allow_download`/`download=1`, and missing
+symbols, sessions and rankings are reported rather than fabricated. Results are
+per-share, after costs, and are a measurement of fixed rules, not a
+profitability claim.
+
 ---
 
 ## 6. Data flows
@@ -480,7 +560,7 @@ All endpoints are `GET` and return JSON. No authentication.
 
 | Endpoint | Params | Returns |
 |---|---|---|
-| `/api/lab/trades` | `sym`, `tf`, `strat`, `trend`, `exit` | stocks: swing trades; indices: intraday trades (or a note for `tf=1d`) |
+| `/api/lab/trades` | `sym`, `tf`, `strat`, `trend`, `exit` | stocks: swing trades, or ORH_PB trades when `strat=orh_pb`; indices: intraday trades (or a note for `tf=1d`) |
 | `/api/lab/swing` | — | swing summary, live signals, radar, exits |
 | `/api/lab/summary` | — | `data/lab_summary.json` + strategy names |
 | `/api/lab/journal` | — | paper-trade journal |
@@ -499,8 +579,22 @@ All six are `GET` (mutations included) to match the server's GET-only handler.
 | `/api/leaders/candles` | `sym` | plain 5 m OHLCV (≤460 bars) + `session_start`/`session_end`, last/prev, market status |
 | `/api/leaders/bars` | `syms` (comma-separated), `since` | current-session 5 m bars rebuilt from the shared spark feed, per symbol |
 
-Static: `/`, `/smart.html`, `/sector.html`, `/lab.html`, `/leaders.html`,
-`/tw.css`, plus fonts from Google and `lightweight-charts` from unpkg.
+### Vishal's Strategy Live (`vishal/`)
+
+All are `GET`, read-only, and never place an order.
+
+| Endpoint | Params | Returns |
+|---|---|---|
+| `/api/vishal/state` | — | market/session, universe counts, section counts, per-symbol setup rows, trades, today's events, config, limitations |
+| `/api/vishal/events` | `limit` | persisted idempotent event log for the current session |
+| `/api/vishal/config` | — | active `ORHConfig`, exit labels, volume multipliers, experiment definitions |
+| `/api/vishal/backtest` | `symbols`, `start`, `end`, `exit`, `universe`, `top`, `max`, `download=0\|1`, `save=0\|1`, `name` | trades, metrics, coverage, IS/OOS split, breakdowns, limitations (stores the report) |
+| `/api/vishal/experiments` | `start`, `end`, `max`, `download=0\|1` | baseline + E1–E8 summaries and stored per-experiment reports |
+| `/api/vishal/trades` | `sym`, `exit`, `tf`, `start`, `end` | chart-ready ORH trades, markers and opening/pullback/stop lines |
+
+Static: `/`, `/smart.html`, `/sector.html`, `/lab.html`, `/vishal.html`,
+`/leaders.html`, `/tw.css`, plus fonts from Google and `lightweight-charts`
+from unpkg.
 
 ---
 
@@ -516,6 +610,7 @@ Static: `/`, `/smart.html`, `/sector.html`, `/lab.html`, `/leaders.html`,
 | news warmer | sector headlines | every 600 s | every 1800 s |
 | shell | market clock/pill | `/api/market` every 30 s | every 60 s |
 | leaders (client) | state + forming bars | 4 s while the session is active | 30 s |
+| `vishal.live` | ORH_PB state machine | 20 s tick; up to 12 symbol chart pulls per 5 m boundary | 120 s |
 
 Market Leaders has no background thread of its own: the browser polls the
 read-only endpoints, and each request reconciles at most once per new
@@ -542,6 +637,7 @@ last close in memory and only fill empty state on a cold start (retried every
 | `app` | `_C` TTL cache | request threads |
 | `lab.*` | summary/trade caches | rebuilt periodically |
 | `leaders.service` | watchlist (config/slots/pins/streaks/session) | `Watchlist.lock`; one reconcile per feed cycle |
+| `vishal.live` | session state, rows, simulated trades, precompute/row/candle caches | module `LOCK`; idempotent trade/event keys |
 
 Live state is intentionally memory-first. A restart loses the last few minutes
 until the engines refill, but all durable data is on disk.
@@ -562,6 +658,11 @@ until the engines refill, but all durable data is on disk.
 | `paper_journal.json` | Paper-trade journal |
 | `research/*.json` | Per-stock research notes (12 h cache) |
 | `leaders.json` | Market Leaders config, eight-slot watchlist, pins, streaks, session date (gitignored) |
+| `vishal/state.json`, `vishal/trades.json` | Last ORH_PB live snapshot and simulated trade ledger (gitignored) |
+| `vishal/history/<session>.json` | Archived ORH_PB rows and trades when the session rolls |
+| `vishal/events.json` | Idempotent ORH_PB event log (the notification seam) |
+| `vishal/backtests/*.json` | Stored baseline/experiment reports and `latest.json` |
+| `vishal_rankings/*.json` | Timestamped leader snapshots for point-in-time historical selection |
 
 The working tree also has `docs/` screenshots and the Tailwind source/build
 files (`web/src/tw.css`, `web/tw.css`, `package.json`, `tailwind.config.js`).
@@ -639,6 +740,11 @@ Add the function to `lab/strategies.py` (signals at bar *i*, acted on at the
 next open), then re-run `python -m lab.report` (and the swing scan if it belongs
 to the swing system).
 
+ORH_PB is deliberately not a `lab/strategies.py` function: it needs a session
+state machine, completed-candle confirmation and next-open fills. Extend it in
+`vishal/session.py` and keep its config in `vishal/config.py`; the Lab chart
+selector picks it up through the `orh_pb` branch in `/api/lab/trades`.
+
 ### Change data sources
 All HTTP goes through `sx/market.py` / `sm/market.py` (`get`, `get_json`) so the
 cooldown and user-agent behavior stay consistent. Add caching and polite delays
@@ -713,15 +819,24 @@ for any new provider.
 │  ├─ research.py          company notes
 │  └─ ...                  analyze, adaptive, panel, regime, gaps, industries
 │
+├─ vishal/                 ORH_PB intraday strategy (independent module)
+│  ├─ config.py            defaults, exits, volume multipliers, E1–E8
+│  ├─ session.py           pure state machine, execution, exits, metrics
+│  ├─ rankings.py          point-in-time snapshot/reconstruction/selection
+│  ├─ backtest.py          intraday Lab adapter, reports, experiments, CLI
+│  ├─ live.py              shared-feed service, persistence, chart bridge
+│  └─ events.py            idempotent event log + notifier seam
+│
 ├─ web/
 │  ├─ index.html           shell: nav, router, lifecycle, market chrome
-│  ├─ smart.html           Smart Money part
+│  ├─ smart.html           Smart Money part (+ ORH_PB chart overlay)
 │  ├─ sector.html          Sector Map part
-│  ├─ lab.html             Swing Lab part
+│  ├─ lab.html             Swing Lab part (+ ORH_PB link/card)
+│  ├─ vishal.html          Vishal's Strategy Live part
 │  ├─ tw.css               compiled Tailwind bundle (injected into shadow roots)
 │  └─ src/tw.css           Tailwind source
 │
-├─ tests/                  mocked news-engine unit tests
+├─ tests/                  mocked news-engine unit tests + test_vishal.py
 ├─ data/                   runtime cache and durable research/trade files
 └─ docs/                   screenshots + news-sources.md
 ```
