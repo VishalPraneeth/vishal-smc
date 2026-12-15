@@ -63,6 +63,14 @@ def save(sym, tf, df):
         old = pd.read_pickle(p)
         df = pd.concat([old, df])
         df = df[~df.index.duplicated(keep="last")].sort_index()
+    if tf == "1d":
+        # Daily bars are keyed by trading date, not timestamp: Yahoo stamps them
+        # at the session open (09:15 IST), while older cache vintages are 00:00.
+        # Keep the earliest timestamp per date (00:00 where present, 09:15 else).
+        df = df.sort_index()
+        idx = pd.to_datetime(df.index)
+        idx = idx.tz_convert(M.IST) if idx.tz is not None else idx
+        df = df[~pd.Index(idx.date).duplicated(keep="first")]
     df.to_pickle(p)
 
 

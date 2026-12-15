@@ -5,6 +5,7 @@ data/
 .DS_Store
 node_modules/
 **/node_modules/
+*.zip
 
 # taskkill /PID TASK_ID /F
 #  netstat -ano | grep ':8810' | head -5
