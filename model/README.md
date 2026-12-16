@@ -56,3 +56,22 @@ reproduces every stored outcome.
 
 **Re-run this after any pipeline retrain**: `orh_pb_pipeline.py` rewrites
 `events_labeled.csv` from scratch and drops these columns.
+
+### 5. Label v2 evaluation (read-only)
+
+Trains throwaway models per walk-forward fold (binary reversal M1, three-class
+M2–M4, old-label M0, and a validation-q70 reversal gate M5) and compares them to
+first / random / oracle on identical events. Prints fold and pooled tables, PR-AUC,
+confusion matrices; writes nothing. Needs `scipy` for the checks script.
+
+```bash
+python model/experiment_v2.py                 # long, tables
+python model/experiment_v2.py --short         # short
+python model/experiment_v2.py --json > res.json
+python model/experiment_v2_checks.py          # paired tests, gate confound, rank diagnostics
+python model/experiment_v2_checks.py --short
+```
+
+Result: v2 labels are more learnable than `good_trade` and fix the old model's
+regression, but no variant beats first-by-time and none is net-positive. See
+`docs/vishal-phase3-label-v2-2026-12-16.md`.
