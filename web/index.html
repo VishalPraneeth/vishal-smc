@@ -107,6 +107,7 @@ button{font:inherit}
     <a href="#/lab" data-nav="lab" title="Swing Lab"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg><span class="lbl">Swing Lab</span></a>
     <a href="#/vishal" data-nav="vishal" title="Vishal's Strategy"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="lbl">Vishal's Strategy</span></a>
     <a href="#/leaders" data-nav="leaders" title="Market Leaders"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="lbl">Market Leaders</span></a>
+    <a href="#/volatility" data-nav="volatility" title="Volatility"><svg viewBox="0 0 24 24"><path d="M2 12h3l2.5-8 4 16 3-12 2 4H22"/></svg><span class="lbl">Volatility</span></a>
   </nav>
   <div class="sb-foot">
     <div class="mkt"><span class="pdot" id="mdot"></span><span id="mtxt">Market –</span></div>
@@ -128,6 +129,7 @@ button{font:inherit}
   <div class="host" id="lab-host"></div>
   <div class="host" id="vishal-host"></div>
   <div class="host" id="leaders-host"></div>
+  <div class="host" id="volatility-host"></div>
 </main>
 
 <nav id="tabs">
@@ -136,6 +138,7 @@ button{font:inherit}
   <a href="#/lab" data-nav="lab"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg>Swing Lab</a>
   <a href="#/vishal" data-nav="vishal"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Vishal</a>
   <a href="#/leaders" data-nav="leaders"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Leaders</a>
+  <a href="#/volatility" data-nav="volatility"><svg viewBox="0 0 24 24"><path d="M2 12h3l2.5-8 4 16 3-12 2 4H22"/></svg>Volatility</a>
 </nav>
 
 <script>
@@ -143,9 +146,9 @@ window.__shell = true;                     // the parts know they live inside a 
 // Shared session state: the parts read window.MKT and can listen for the "market"
 // event.  active is null until the first /api/market reply (optimistic start).
 window.MKT = {open: false, active: null};
-const NAV = {smart: "Smart Money", sectors: "Sector Map", lab: "Swing Lab", vishal: "Vishal's Strategy Live", leaders: "Market Leaders"};
-const URLS = {smart: "/smart.html", sectors: "/sector.html", lab: "/lab.html", vishal: "/vishal.html", leaders: "/leaders.html"};
-const HOSTS = {smart: "smart-host", sectors: "sector-host", lab: "lab-host", vishal: "vishal-host", leaders: "leaders-host"};
+const NAV = {smart: "Smart Money", sectors: "Sector Map", lab: "Swing Lab", vishal: "Vishal's Strategy Live", leaders: "Market Leaders", volatility: "Historical Volatility"};
+const URLS = {smart: "/smart.html", sectors: "/sector.html", lab: "/lab.html", vishal: "/vishal.html", leaders: "/leaders.html", volatility: "/volatility.html"};
+const HOSTS = {smart: "smart-host", sectors: "sector-host", lab: "lab-host", vishal: "vishal-host", leaders: "leaders-host", volatility: "volatility-host"};
 const mounted = {}, scrollPos = {};
 let active = null, navToken = 0;
 
@@ -184,6 +187,7 @@ function pageOf(hash) {
   if (h === "#/lab" || h.startsWith("#/lab/")) return {page: "lab"};
   if (h === "#/vishal" || h.startsWith("#/vishal/")) return {page: "vishal"};
   if (h === "#/leaders" || h.startsWith("#/leaders/")) return {page: "leaders"};
+  if (h === "#/volatility" || h.startsWith("#/volatility/")) return {page: "volatility"};
   return {page: "smart", fix: "#/smart"};
 }
 

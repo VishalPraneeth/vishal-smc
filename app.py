@@ -31,6 +31,7 @@ from leaders import service as ML
 from vishal import backtest as VB
 from vishal import live as V
 from vishal import ob_alerts as OBA
+from volatility import service as VOL
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8810
@@ -592,6 +593,16 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({**json.loads(p.read_text()), "list": list(STRATEGIES)} if p.exists() else {"error": "run python -m lab.report"})
             if u.path == "/api/lab/journal":
                 return self.send_json(LV.journal())
+            # Historical Volatility Analytics — standalone, independent of all
+            # Smart Money / Leaders / Vishal ranking state.
+            if u.path == "/api/volatility/meta":
+                return self.send_json(VOL.meta())
+            if u.path == "/api/volatility/ranking":
+                return self.send_json(VOL.ranking(q))
+            if u.path == "/api/volatility/profile":
+                return self.send_json(VOL.profile(q.get("symbol") or q.get("sym"), asof=q.get("date") or q.get("asof")))
+            if u.path == "/api/volatility/coverage":
+                return self.send_json(VOL.coverage(q))
             # Sector Map
             if u.path == "/api/status":
                 return self.send_json({"ready": bool(L.S["indices"]) and bool(U.U["cls"]), "progress": U.U["progress"], "time": L.S["time"],
@@ -625,6 +636,13 @@ class Handler(SimpleHTTPRequestHandler):
             # connection rather than dumping a traceback for every asset.
             self.close_connection = True
 
+    def do_POST(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/api/volatility/refresh":
+            return self.send_json(VOL.refresh_async(force=q.get("force") == "1"), 202)
+        return self.send_json({"error": "not found"}, 404)
+
 
 def boot():
     log = lambda m: print(m, flush=True)
@@ -637,6 +655,8 @@ def boot():
     threading.Thread(target=SW.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=V.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=OBA.run, kwargs={"log": log}, daemon=True).start()
+    # Standalone volatility cache warm-up (own data/volatility/ store).
+    VOL.start(log=log)
 
 
     def slow():
