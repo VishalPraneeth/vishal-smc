@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Pulse</title>
+<link rel="stylesheet" href="/tw.css">
+<style>
+:root{--bg:#edf0f3;--card:#fff;--ink:#121826;--ink2:#2b3445;--muted:#6b7487;--line:#e1e5ec;--blue:#2563eb;--up:#22a05a;--down:#dc3f54;--amber:#b7791f}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 Inter,system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--muted)}
+main{padding:10px 16px 22px;min-height:100vh}
+
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap}
+h1{font:700 29px "Barlow Condensed",sans-serif;letter-spacing:.8px;margin:0;line-height:1}
+h1 span{color:var(--blue)}
+.sub{color:var(--muted);margin-top:4px;max-width:900px;font-size:11.5px;line-height:1.5}
+.badges{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.badge{background:#fff;border:1px solid var(--line);border-radius:20px;padding:3px 10px;font-size:11px;white-space:nowrap}
+.badge b{font-family:"JetBrains Mono",monospace;font-weight:600}
+.badge.demo{background:#fff7e8;border-color:#f0d9a8;color:#7a4d07;font-weight:700}
+.badge.stale{background:#fdecef;border-color:#f3bcc7;color:#9b1c2e;font-weight:700}
+.badge.live{background:#e6f6ec;border-color:#b6e0c4;color:#17603a;font-weight:700}
+
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.toolbar label{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.3px;color:var(--muted);text-transform:uppercase}
+.toolbar select{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 8px;font-size:11.5px;outline:none}
+.toolbar select:focus{border-color:var(--blue)}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 11px;font-size:11px;font-weight:700;cursor:pointer;transition:border-color .15s,background .15s}
+.btn:hover{border-color:var(--blue);background:#f4f8ff}
+.btn.go{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.go:hover{background:#1d4ed8}
+.btn:disabled{opacity:.55;cursor:wait}
+.mini{font-size:10.5px;color:var(--muted)}
+
+.notice{margin-top:9px;border-radius:8px;padding:8px 12px;font-size:11.5px;line-height:1.5;display:none}
+.notice.show{display:block}
+.notice.info{background:#eef4ff;border:1px solid #c7d9fb;color:#1c3f8f}
+.notice.warn{background:#fff7e8;border:1px solid #f0d9a8;color:#7a4d07}
+.notice.err{background:#fdecef;border:1px solid #f3bcc7;color:#9b1c2e}
+.warnbox{margin-top:7px;border:1px solid #f0d9a8;background:#fffaf1;border-radius:8px;padding:6px 10px;font-size:10.5px;color:#7a4d07}
+.warnbox summary{cursor:pointer;font-weight:700}
+.warnbox ul{margin:5px 0 0;padding-left:18px;line-height:1.5}
+
+.mp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px;align-items:stretch}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;height:335px;min-width:0;min-height:0;overflow:hidden}
+.panel.empty-slot{background:repeating-linear-gradient(135deg,#f8fafc,#f8fafc 10px,#f3f6fa 10px,#f3f6fa 20px);border-style:dashed;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:18px;font-size:11px;line-height:1.6}
+.panel.empty-slot b{display:block;font:700 15px "Barlow Condensed",sans-serif;color:var(--ink2);letter-spacing:.5px;margin-bottom:3px}
+.phead{padding:9px 11px 7px;border-bottom:1px solid var(--line);background:#fff;flex:none}
+.ptitle{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.ptitle h2{margin:0;font:700 18px "Barlow Condensed",sans-serif;letter-spacing:.45px;line-height:1.1}
+.pcount{font-size:10.5px;font-weight:700;color:var(--blue);background:#eef4ff;border:1px solid #d5e3fd;border-radius:12px;padding:1px 7px;white-space:nowrap}
+.pnote{color:var(--muted);font-size:10px;line-height:1.35;margin-top:3px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pctl{display:flex;align-items:center;gap:7px;margin-top:6px}
+.pctl input{width:128px;max-width:55%;border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 7px;font-size:11px;outline:none}
+.pctl input:focus{border-color:var(--blue)}
+.pfiltered{margin-left:auto;font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.pbody{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:#fff}
+.mp-tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:11px}
+.mp-tbl thead th{position:sticky;top:0;z-index:2;background:#f7f9fc;color:var(--muted);font:700 9.5px Inter,sans-serif;text-transform:uppercase;letter-spacing:.45px;padding:0;border-bottom:1px solid var(--line);white-space:nowrap;text-align:right}
+.mp-tbl thead th:first-child{text-align:left}
+.mp-tbl thead th.left,.mp-tbl tbody td.left{text-align:left}
+.mp-tbl thead th .thb{width:100%;border:0;background:transparent;padding:6px 7px;font:inherit;color:inherit;text-align:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer;white-space:nowrap}
+.mp-tbl thead th .thb:hover,.mp-tbl thead th .thb.active{color:var(--blue)}
+.arr{font-size:8px;margin-left:1px;opacity:.85}
+.mp-tbl tbody td{padding:5px 7px;border-bottom:1px solid #eef1f5;text-align:right;font-family:"JetBrains Mono",monospace;white-space:nowrap;vertical-align:middle}
+.mp-tbl tbody td:first-child{text-align:left}
+.num{font-variant-numeric:tabular-nums;color:var(--ink2)}
+.mp-tbl tbody tr:hover{background:#f5f9ff}
+.mp-tbl tbody tr:last-child td{border-bottom:0}
+.symbtn{border:0;background:none;padding:0;font:700 11px Inter,sans-serif;color:var(--ink);cursor:pointer;white-space:nowrap}
+.symbtn:hover{color:var(--blue);text-decoration:underline}
+.dir{display:inline-block;font:700 9px Inter,sans-serif;letter-spacing:.35px;border-radius:8px;padding:1px 6px;border:1px solid var(--line);background:#f4f6fa;color:var(--ink2)}
+.dir.bull{background:#e6f6ec;border-color:#b6e0c4;color:#17603a}
+.dir.bear{background:#fdecef;border-color:#f3bcc7;color:#9b1c2e}
+.null{color:var(--muted)}
+.mp-tbl tbody td.empty-cell{text-align:center;color:var(--muted);font-family:Inter,sans-serif;font-size:11.5px;padding:20px 10px;white-space:normal}
+.mp-tbl tbody td.loading-cell{text-align:center;color:var(--muted);font-family:Inter,sans-serif;font-size:11.5px;padding:20px 10px}
+
+.overlap{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:10px;overflow:hidden}
+.ohead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 11px;border-bottom:1px solid var(--line)}
+.ohead h3{margin:0;font:700 17px "Barlow Condensed",sans-serif;letter-spacing:.45px}
+.ohead .mini{margin-left:auto}
+.obody{max-height:230px;overflow:auto;overscroll-behavior:contain}
+.ov-tbl thead th{text-align:left}
+.ov-tbl thead th:last-child{text-align:right}
+.ov-tbl tbody td:last-child{text-align:right}
+.ov-tbl tbody td:nth-child(2){text-align:left;font-family:Inter,sans-serif;font-size:11px;color:var(--ink2);white-space:normal}
+.oempty{padding:14px 12px;color:var(--muted);font-size:11.5px}
+.ofoot{padding:6px 11px;border-top:1px solid var(--line);font-size:10px;color:var(--muted)}
+
+@media(max-width:900px){
+  .mp-grid{grid-template-columns:1fr}
+  .panel{height:300px}
+  .panel.empty-slot{display:none}
+  .pctl input{max-width:62%}
+}
+@media(max-width:560px){
+  main{padding:9px 10px 20px}
+  h1{font-size:25px}
+  .badges{justify-content:flex-start}
+  .panel{height:290px}
+  .pctl input{width:140px;max-width:60%}
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div>
+      <h1>MARKET <span>PULSE</span></h1>
+      <div class="sub">Seven independent source scanners in one monitoring grid. Fields are shown only where the source mapping is verified; unresolved metrics stay hidden. No composite score, trade signals or recommendations.</div>
+    </div>
+    <div class="badges">
+      <span class="badge demo" id="mode-badge">Loading…</span>
+      <span class="badge">Scope <b id="scope-badge">All source stocks</b></span>
+      <span class="badge">Source ts <b id="src-ts">—</b></span>
+      <span class="badge">Retrieved <b id="ret-ts">—</b></span>
+      <span class="badge" id="age-badge">Age —</span>
+      <span class="badge stale" id="stale-badge" style="display:none">Stale</span>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <label>Universe scope
+      <select id="scope">
+        <option value="all">All source stocks</option>
+        <option value="fno">F&amp;O stocks only</option>
+      </select>
+    </label>
+    <span class="mini mono" id="scope-counts">—</span>
+    <button class="btn go" id="refresh" type="button">Refresh source</button>
+    <span class="mini" id="cache-note"></span>
+  </div>
+
+  <div class="notice" id="notice"></div>
+  <details class="warnbox" id="warnbox" style="display:none">
+    <summary id="warnsummary">Data-quality warnings</summary>
+    <ul id="warnlist"></ul>
+  </details>
+
+  <div class="mp-grid" id="grid"></div>
+
+  <section class="overlap" id="overlap">
+    <div class="ohead">
+      <h3>Cross-scanner overlap</h3>
+      <span class="mini" id="overlap-count">—</span>
+      <button class="btn" id="overlap-toggle" type="button">Hide</button>
+    </div>
+    <div class="obody" id="overlap-body">
+      <table class="mp-tbl ov-tbl" aria-label="Cross-scanner overlap">
+        <thead><tr><th>Symbol</th><th>Appears in</th><th>Appearances</th></tr></thead>
+        <tbody id="overlap-rows"><tr><td colspan="3" class="loading-cell">Loading…</td></tr></tbody>
+      </table>
+      <div class="oempty" id="overlap-empty" style="display:none">No symbols appear in more than one scanner for this scope.</div>
+    </div>
+    <div class="ofoot">Computed from normalized scanner rows for the active scope. Alphabetic order; no score or ranking is assigned.</div>
+  </section>
+</main>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const state = {
+    meta: null,
+    overview: null,
+    scope: "all",
+    order: [],
+    defaultSort: {},
+    panels: {},
+    overlap: [],
+    refreshing: false,
+    pollTimer: null,
+    building: false
+  };
+
+  async function api(url, opts) {
+    const r = await fetch(url, Object.assign({cache: "no-store"}, opts || {}));
+    let j = null;
+    try { j = await r.json(); } catch (e) { j = null; }
+    if (!r.ok || !j) {
+      const msg = (j && (j.error || j.message)) || ("HTTP " + r.status);
+      const err = new Error(msg);
+      err.status = r.status;
+      err.payload = j;
+      throw err;
+    }
+    return j;
+  }
+
+  function notice(txt, kind) {
+    const n = $("notice");
+    if (!txt) { n.className = "notice"; n.textContent = ""; return; }
+    n.className = "notice show " + (kind || "info");
+    n.textContent = txt;
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    const date = d.toLocaleDateString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short"});
+    const time = d.toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit"});
+    return date + " " + time + " IST";
+  }
+
+  function fmtAge(sec) {
+    if (sec == null || !isFinite(Number(sec))) return "—";
+    const s = Math.max(0, Math.floor(Number(sec)));
+    if (s < 60) return s + "s";
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + "m " + (s % 60) + "s";
+    const h = Math.floor(m / 60);
+    return h + "h " + (m % 60) + "m";
+  }
+
+  function renderHeader() {
+    const m = state.meta;
+    if (!m) return;
+    const modeBadge = $("mode-badge");
+    const isLive = m.data_mode === "live";
+    modeBadge.className = "badge " + (isLive ? "live" : "demo");
+    const observed = !isLive && m.source && /OBSERVED/i.test(m.source.label || "");
+    modeBadge.textContent = isLive ? "LIVE SOURCE" : (observed ? "OBSERVED FIXTURE — NOT LIVE" : "DEMO FIXTURE — NOT LIVE");
+    $("src-ts").textContent = fmtTime(m.source_timestamp);
+    $("ret-ts").textContent = fmtTime(m.retrieved_at);
+    $("scope-badge").textContent = m.scope_label || (state.scope === "fno" ? "F&O stocks only" : "All source stocks");
+    const stale = $("stale-badge");
+    stale.style.display = m.stale ? "inline-block" : "none";
+    stale.title = m.stale_reason ? "Reason: " + m.stale_reason : "";
+    $("cache-note").textContent = m.cache_present
+      ? ("Cache age limit " + fmtAge(m.stale_after_seconds) + " · poll " + fmtAge(m.poll_interval_seconds))
+      : "No cached response";
+    renderFreshness();
+    renderWarnings();
+  }
+
+  function renderFreshness() {
+    const m = state.meta;
+    if (!m) return;
+    let age = m.cache_age_seconds;
+    if (m.retrieved_at) {
+      const t = Date.parse(m.retrieved_at);
+      if (!isNaN(t)) age = Math.max(0, (Date.now() - t) / 1000);
+    }
+    const b = $("age-badge");
+    b.textContent = "Age " + fmtAge(age);
+    const staleNow = (age != null && age > (m.stale_after_seconds || 300)) || !!m.stale;
+    b.className = "badge" + (staleNow ? " stale" : "");
+  }
+
+  function renderWarnings() {
+    const m = state.meta || {};
+    const warnings = (m.warnings || []);
+    const box = $("warnbox");
+    if (!warnings.length) { box.style.display = "none"; return; }
+    box.style.display = "block";
+    $("warnsummary").textContent = "Data-quality warnings (" + warnings.length + ")";
+    $("warnlist").innerHTML = warnings.map(w => `<li>${esc(w.message || w.code || "warning")}</li>`).join("");
+  }
+
+  function renderDemoNotice() {
+    const m = state.meta;
+    if (!m) return;
+    if (m.data_mode !== "live") {
+      const label = (m.source && m.source.label) || "DEMO FIXTURE - synthetic sample, not live TradeFinder data";
+      const note = (m.source && m.source.note) || "Fixture mode only; not live market data.";
+      notice(label + ". " + note, "warn");
+    } else if (m.source_timestamp_note) {
+      notice(m.source_timestamp_note, "info");
+    } else if (!state.refreshing) {
+      notice("", "info");
+    }
+  }
+
+  function buildPanels(categories) {
+    if (state.building || $("grid").children.length) return;
+    state.building = true;
+    state.order = categories.map(c => c.id);
+    const html = categories.map(c => `
+      <section class="panel" id="panel-${esc(c.id)}" data-cat="${esc(c.id)}">
+        <div class="phead">
+          <div class="ptitle"><h2>${esc(c.label)}</h2><span class="pcount" id="count-${esc(c.id)}">—</span></div>
+          <div class="pnote" title="${esc(c.note)}">${esc(c.note)}</div>
+          <div class="pctl">
+            <input id="search-${esc(c.id)}" type="search" placeholder="Search symbol…" autocomplete="off" aria-label="Search ${esc(c.label)}">
+            <span class="pfiltered" id="filtered-${esc(c.id)}"></span>
+          </div>
+        </div>
+        <div class="pbody" id="body-${esc(c.id)}">
+          <table class="mp-tbl" aria-label="${esc(c.label)}">
+            <thead id="thead-${esc(c.id)}"></thead>
+            <tbody id="tbody-${esc(c.id)}"><tr><td class="loading-cell">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>`).join("") + `
+      <section class="panel empty-slot" aria-label="Reserved scanner slot">
+        <div><b>Reserved slot</b>Space for a future independent scanner.<br>No combined score or ranking is calculated here.</div>
+      </section>`;
+    $("grid").innerHTML = html;
+    state.defaultSort = {};
+    categories.forEach(c => {
+      const cat = c.id;
+      state.defaultSort[cat] = c.default_sort || {key: "symbol", direction: "asc"};
+      state.panels[cat] = {q: "", sort: null, dir: null, data: null, reqToken: 0, searchTimer: null, error: null};
+      $("search-" + cat).addEventListener("input", e => {
+        const p = state.panels[cat];
+        clearTimeout(p.searchTimer);
+        p.searchTimer = setTimeout(() => {
+          p.q = e.target.value.trim();
+          loadCategory(cat);
+        }, 160);
+      });
+      $("thead-" + cat).addEventListener("click", e => {
+        const btn = e.target.closest("button[data-sort]");
+        if (!btn) return;
+        const p = state.panels[cat];
+        const key = btn.dataset.sort;
+        const cur = (p.data && p.data.sort && p.data.sort.key) || null;
+        const curDir = (p.data && p.data.sort && p.data.sort.direction) || null;
+        const def = state.defaultSort[cat] || {};
+        if (cur === key) {
+          p.dir = curDir === "asc" ? "desc" : "asc";
+        } else if (def.key === key) {
+          p.dir = def.direction || "asc";
+        } else {
+          p.dir = (key === "change_pct" || key === "sgn_pct" || key === "rfac" || key === "turnover_cr") ? "desc" : "asc";
+        }
+        p.sort = key;
+        loadCategory(cat);
+      });
+    });
+    state.building = false;
+  }
+
+  function num(v, d) {
+    if (v == null || !isFinite(Number(v))) return '<span class="null">—</span>';
+    return Number(v).toFixed(d == null ? 2 : d);
+  }
+
+  function pctCell(v) {
+    if (v == null || !isFinite(Number(v))) return '<span class="null">—</span>';
+    const n = Number(v);
+    const cls = n > 0 ? "up" : n < 0 ? "down" : "";
+    return `<span class="${cls}">${n > 0 ? "+" : ""}${n.toFixed(2)}%</span>`;
+  }
+
+  function cell(cat, field, rec) {
+    const key = field.key;
+    const v = rec[key];
+    if (key === "symbol") {
+      const sym = String(v || "");
+      return `<button type="button" class="symbtn" data-sym="${esc(sym)}" title="Open ${esc(sym)} chart">${esc(sym)}</button>`;
+    }
+    if (field.kind === "percent") return pctCell(v);
+    if (field.kind === "number") {
+      if (v == null || !isFinite(Number(v))) return '<span class="null">—</span>';
+      return `<span class="num">${Number(v).toFixed(2)}</span>`;
+    }
+    if (field.kind === "enum") {
+      if (v == null) return '<span class="null">—</span>';
+      const s = String(v).toUpperCase();
+      const cls = s === "BULL" ? "bull" : s === "BEAR" ? "bear" : "";
+      return `<span class="dir ${cls}">${esc(s)}</span>`;
+    }
+    if (v == null || v === "") return '<span class="null">—</span>';
+    return esc(v);
+  }
+
+  function renderPanel(cat) {
+    const p = state.panels[cat];
+    const d = p.data;
+    if (!d) return;
+    const panel = $("panel-" + cat);
+    const countEl = $("count-" + cat);
+    const filteredEl = $("filtered-" + cat);
+    const total = d.constituent_count;
+    countEl.textContent = total + " constituent" + (total === 1 ? "" : "s");
+    countEl.title = total + " valid constituents in the complete source category array (unaffected by search or sort)";
+    panel.dataset.total = String(total);
+    panel.dataset.filtered = String(d.filtered_count);
+    panel.dataset.scope = d.scope;
+
+    const bits = [];
+    if (d.scope === "fno") bits.push(d.scope_count + " of " + total + " in F&O scope");
+    if (d.search) bits.push(d.filtered_count + " shown");
+    if (d.records.length < d.filtered_count) bits.push("first " + d.records.length + " of " + d.filtered_count);
+    filteredEl.textContent = bits.join(" · ");
+    filteredEl.title = bits.join(" · ");
+
+    const fields = d.fields || [];
+    const sort = d.sort || {};
+    const leftAligned = f => f.kind === "symbol" || f.kind === "enum" || f.kind === "time_text";
+    $("thead-" + cat).innerHTML = `<tr>${fields.map(f => {
+      const active = sort.key === f.key;
+      const arrow = active ? `<span class="arr">${sort.direction === "asc" ? "▲" : "▼"}</span>` : "";
+      return `<th scope="col"${leftAligned(f) ? ' class="left"' : ""}><button type="button" class="thb${active ? " active" : ""}" data-sort="${esc(f.key)}" title="Sort by ${esc(f.label)}">${esc(f.label)}${arrow}</button></th>`;
+    }).join("")}</tr>`;
+
+    const body = $("tbody-" + cat);
+    if (!d.records || !d.records.length) {
+      const msg = d.search
+        ? "No symbols match “" + esc(d.search) + "” in " + esc(d.label) + " (" + total + " constituents unchanged)."
+        : "No constituents in this scanner for the active scope.";
+      body.innerHTML = `<tr><td class="empty-cell" colspan="${fields.length}">${msg}</td></tr>`;
+      return;
+    }
+    body.innerHTML = d.records.map(rec => `<tr data-sym="${esc(rec.symbol)}">${fields.map(f => `<td${leftAligned(f) ? ' class="left"' : ""}>${cell(cat, f, rec)}</td>`).join("")}</tr>`).join("");
+    body.querySelectorAll("button[data-sym]").forEach(btn => {
+      btn.addEventListener("click", () => openStockChart(btn.dataset.sym));
+    });
+  }
+
+  async function loadCategory(cat) {
+    const p = state.panels[cat];
+    if (!p) return;
+    const token = ++p.reqToken;
+    const params = new URLSearchParams();
+    params.set("scope", state.scope);
+    params.set("limit", "2000");
+    if (p.q) params.set("q", p.q);
+    if (p.sort) { params.set("sort", p.sort); params.set("dir", p.dir); }
+    try {
+      const data = await api("/api/market-pulse/" + encodeURIComponent(cat) + "?" + params.toString());
+      if (token !== p.reqToken) return;
+      p.data = data;
+      p.error = null;
+      renderPanel(cat);
+    } catch (e) {
+      if (token !== p.reqToken) return;
+      p.error = e.message;
+      const fields = (p.data && p.data.fields) || [{key: "symbol"}];
+      $("tbody-" + cat).innerHTML = `<tr><td class="empty-cell" colspan="${fields.length}">Could not load ${esc(cat)}: ${esc(e.message)}</td></tr>`;
+      notice("Could not load " + cat + ": " + e.message, "err");
+    }
+  }
+
+  function renderOverview() {
+    const o = state.overview;
+    if (!o) return;
+    const u = o.universe || {};
+    $("scope-badge").textContent = o.scope_label || (o.scope === "fno" ? "F&O stocks only" : "All source stocks");
+    $("scope-counts").textContent = o.scope === "fno"
+      ? (u.scoped_symbols + " unique scoped symbols of " + u.source_symbols + " source symbols (F&O list " + u.fno_universe_count + ")")
+      : (u.source_symbols + " unique source symbols · F&O list " + u.fno_universe_count);
+    state.overlap = o.overlap || [];
+    $("overlap-count").textContent = state.overlap.length + " symbol" + (state.overlap.length === 1 ? "" : "s") + " in 2+ scanners";
+    const rows = state.overlap;
+    const tbody = $("overlap-rows");
+    if (!rows.length) {
+      tbody.innerHTML = "";
+      $("overlap-empty").style.display = "block";
+    } else {
+      $("overlap-empty").style.display = "none";
+      tbody.innerHTML = rows.map(r => `<tr data-sym="${esc(r.symbol)}">
+        <td><button type="button" class="symbtn" data-sym="${esc(r.symbol)}">${esc(r.symbol)}</button></td>
+        <td>${esc((r.category_labels || r.categories || []).join(", "))}</td>
+        <td>${esc(r.appearance_count)}</td>
+      </tr>`).join("");
+      tbody.querySelectorAll("button[data-sym]").forEach(btn => {
+        btn.addEventListener("click", () => openStockChart(btn.dataset.sym));
+      });
+    }
+    if (o.warnings && o.warnings.length && state.meta && (!state.meta.warnings || !state.meta.warnings.length)) {
+      state.meta.warnings = o.warnings;
+      renderWarnings();
+    }
+  }
+
+  async function loadMeta() {
+    state.meta = await api("/api/market-pulse/meta");
+    renderHeader();
+    renderDemoNotice();
+    if (state.meta.categories && !state.order.length) buildPanels(state.meta.categories);
+    schedulePoll();
+  }
+
+  async function loadOverview() {
+    state.overview = await api("/api/market-pulse/overview?scope=" + encodeURIComponent(state.scope));
+    renderOverview();
+  }
+
+  async function loadAllCategories() {
+    await Promise.all(state.order.map(cat => loadCategory(cat)));
+  }
+
+  function schedulePoll() {
+    clearTimeout(state.pollTimer);
+    const m = state.meta;
+    if (!m) return;
+    const ms = Math.max(15000, (Number(m.poll_interval_seconds) || 60) * 1000);
+    state.pollTimer = setTimeout(async () => {
+      try {
+        if (!document.hidden) await doRefresh(false, true);
+      } catch (e) {}
+      schedulePoll();
+    }, ms);
+  }
+
+  function updateRefreshButton() {
+    const btn = $("refresh");
+    btn.disabled = state.refreshing;
+    btn.textContent = state.refreshing ? "Refreshing…" : "Refresh source";
+  }
+
+  async function doRefresh(force, silent) {
+    if (state.refreshing) return;
+    state.refreshing = true;
+    updateRefreshButton();
+    try {
+      const res = await api("/api/market-pulse/refresh" + (force ? "?force=1" : "?force=0"), {method: "POST"});
+      if (force && !silent) {
+        const kind = res.data_mode === "live" ? "live source" : "demo fixture";
+        notice("Refresh succeeded (" + res.status + ", " + kind + "). Counts: " + Object.values(res.constituent_counts || {}).join(" / "), "info");
+      }
+      await loadMeta();
+      await loadOverview();
+      await loadAllCategories();
+      if (!silent) renderDemoNoticeIfNoError();
+    } catch (e) {
+      const payload = e.payload || {};
+      const preserved = payload.cached_preserved ? " Last successful cached data preserved." : "";
+      if (!silent) notice("Refresh failed: " + e.message + "." + preserved + " Showing cached data.", "err");
+      try { await loadMeta(); } catch (_) {}
+    } finally {
+      state.refreshing = false;
+      updateRefreshButton();
+    }
+  }
+
+  function renderDemoNoticeIfNoError() {
+    const n = $("notice");
+    if (n.className.indexOf("err") >= 0) return;
+    renderDemoNotice();
+  }
+
+  function openStockChart(sym) {
+    const s = String(sym || "").trim().toUpperCase();
+    if (!s) return;
+    // Reuse the existing Smart chart modal handoff (same pattern as Vishal).
+    window.__pendingLab = {sym: s, strat: "candidate", tf: "5m"};
+    location.hash = "#/smart";
+    // If Smart was already mounted, its tab show() does not re-run the pending
+    // consumer; call the existing global chart opener after the route switch.
+    if (typeof window.labShow === "function") {
+      setTimeout(() => {
+        const p = window.__pendingLab;
+        if (!p || p.sym !== s) return;
+        window.__pendingLab = null;
+        try { window.labShow(p.sym, p.strat, p.tf); }
+        catch (e) { window.__pendingLab = p; }
+      }, 0);
+    }
+  }
+
+  async function init() {
+    $("scope").addEventListener("change", async e => {
+      state.scope = e.target.value;
+      try {
+        await loadOverview();
+        await loadAllCategories();
+        renderHeader();
+      } catch (err) {
+        notice("Could not switch scope: " + err.message, "err");
+      }
+    });
+    $("refresh").addEventListener("click", () => doRefresh(true, false));
+    $("overlap-toggle").addEventListener("click", () => {
+      const body = $("overlap-body");
+      const hidden = body.style.display === "none";
+      body.style.display = hidden ? "" : "none";
+      $("overlap-toggle").textContent = hidden ? "Hide" : "Show";
+    });
+    setInterval(renderFreshness, 1000);
+    try {
+      await loadMeta();
+      await loadOverview();
+      await loadAllCategories();
+      renderHeader();
+    } catch (e) {
+      notice("Could not load Market Pulse: " + e.message, "err");
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

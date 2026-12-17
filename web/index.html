@@ -108,6 +108,7 @@ button{font:inherit}
     <a href="#/vishal" data-nav="vishal" title="Vishal's Strategy"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="lbl">Vishal's Strategy</span></a>
     <a href="#/leaders" data-nav="leaders" title="Market Leaders"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="lbl">Market Leaders</span></a>
     <a href="#/volatility" data-nav="volatility" title="Volatility"><svg viewBox="0 0 24 24"><path d="M2 12h3l2.5-8 4 16 3-12 2 4H22"/></svg><span class="lbl">Volatility</span></a>
+    <a href="#/market-pulse" data-nav="market-pulse" title="Market Pulse"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M20 19H4"/></svg><span class="lbl">Market Pulse</span></a>
   </nav>
   <div class="sb-foot">
     <div class="mkt"><span class="pdot" id="mdot"></span><span id="mtxt">Market –</span></div>
@@ -130,6 +131,7 @@ button{font:inherit}
   <div class="host" id="vishal-host"></div>
   <div class="host" id="leaders-host"></div>
   <div class="host" id="volatility-host"></div>
+  <div class="host" id="market-pulse-host"></div>
 </main>
 
 <nav id="tabs">
@@ -139,6 +141,7 @@ button{font:inherit}
   <a href="#/vishal" data-nav="vishal"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Vishal</a>
   <a href="#/leaders" data-nav="leaders"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Leaders</a>
   <a href="#/volatility" data-nav="volatility"><svg viewBox="0 0 24 24"><path d="M2 12h3l2.5-8 4 16 3-12 2 4H22"/></svg>Volatility</a>
+  <a href="#/market-pulse" data-nav="market-pulse"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M20 19H4"/></svg>Pulse</a>
 </nav>
 
 <script>
@@ -146,9 +149,9 @@ window.__shell = true;                     // the parts know they live inside a 
 // Shared session state: the parts read window.MKT and can listen for the "market"
 // event.  active is null until the first /api/market reply (optimistic start).
 window.MKT = {open: false, active: null};
-const NAV = {smart: "Smart Money", sectors: "Sector Map", lab: "Swing Lab", vishal: "Vishal's Strategy Live", leaders: "Market Leaders", volatility: "Historical Volatility"};
-const URLS = {smart: "/smart.html", sectors: "/sector.html", lab: "/lab.html", vishal: "/vishal.html", leaders: "/leaders.html", volatility: "/volatility.html"};
-const HOSTS = {smart: "smart-host", sectors: "sector-host", lab: "lab-host", vishal: "vishal-host", leaders: "leaders-host", volatility: "volatility-host"};
+const NAV = {smart: "Smart Money", sectors: "Sector Map", lab: "Swing Lab", vishal: "Vishal's Strategy Live", leaders: "Market Leaders", volatility: "Historical Volatility", "market-pulse": "Market Pulse"};
+const URLS = {smart: "/smart.html", sectors: "/sector.html", lab: "/lab.html", vishal: "/vishal.html", leaders: "/leaders.html", volatility: "/volatility.html", "market-pulse": "/market-pulse.html"};
+const HOSTS = {smart: "smart-host", sectors: "sector-host", lab: "lab-host", vishal: "vishal-host", leaders: "leaders-host", volatility: "volatility-host", "market-pulse": "market-pulse-host"};
 const mounted = {}, scrollPos = {};
 let active = null, navToken = 0;
 
@@ -188,6 +191,7 @@ function pageOf(hash) {
   if (h === "#/vishal" || h.startsWith("#/vishal/")) return {page: "vishal"};
   if (h === "#/leaders" || h.startsWith("#/leaders/")) return {page: "leaders"};
   if (h === "#/volatility" || h.startsWith("#/volatility/")) return {page: "volatility"};
+  if (h === "#/market-pulse" || h.startsWith("#/market-pulse/")) return {page: "market-pulse"};
   return {page: "smart", fix: "#/smart"};
 }
 

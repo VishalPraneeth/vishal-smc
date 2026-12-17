@@ -32,6 +32,9 @@ from vishal import backtest as VB
 from vishal import live as V
 from vishal import ob_alerts as OBA
 from volatility import service as VOL
+from market_pulse import service as MP
+from market_pulse.data_source import SourceError as MPSourceError
+from market_pulse.scanners import InvalidQuery as MPInvalidQuery, UnknownCategory as MPUnknownCategory
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8810
@@ -593,6 +596,28 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({**json.loads(p.read_text()), "list": list(STRATEGIES)} if p.exists() else {"error": "run python -m lab.report"})
             if u.path == "/api/lab/journal":
                 return self.send_json(LV.journal())
+            # Market Pulse — standalone seven-scanner monitoring module.
+            if u.path == "/api/market-pulse/meta":
+                return self.send_json(MP.meta())
+            if u.path == "/api/market-pulse/overview":
+                try:
+                    return self.send_json(MP.overview(q))
+                except MPInvalidQuery as e:
+                    return self.send_json({"error": str(e)}, 400)
+                except MPSourceError as e:
+                    return self.send_json({"error": str(e), "status": "unavailable"}, 503)
+            if u.path.startswith("/api/market-pulse/"):
+                cat = u.path[len("/api/market-pulse/"):]
+                if not cat or "/" in cat:
+                    return self.send_json({"error": "not found"}, 404)
+                try:
+                    return self.send_json(MP.category(cat, q))
+                except MPUnknownCategory as e:
+                    return self.send_json({"error": str(e)}, 404)
+                except MPInvalidQuery as e:
+                    return self.send_json({"error": str(e)}, 400)
+                except MPSourceError as e:
+                    return self.send_json({"error": str(e), "status": "unavailable"}, 503)
             # Historical Volatility Analytics — standalone, independent of all
             # Smart Money / Leaders / Vishal ranking state.
             if u.path == "/api/volatility/meta":
@@ -639,6 +664,10 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/api/market-pulse/refresh":
+            res = MP.refresh(force=q.get("force", "1") != "0")
+            code = 200 if res.get("ok") else (409 if res.get("status") == "busy" else 502)
+            return self.send_json(res, code)
         if u.path == "/api/volatility/refresh":
             return self.send_json(VOL.refresh_async(force=q.get("force") == "1"), 202)
         return self.send_json({"error": "not found"}, 404)

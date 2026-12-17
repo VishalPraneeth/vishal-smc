@@ -1,0 +1,70 @@
+{
+  "_fixture_meta": {
+    "label": "DEMO FIXTURE - synthetic sample rows, not live TradeFinder data",
+    "note": "Used only when no live token is configured. Values are illustrative and must not be presented as live market data.",
+    "source_timestamp": "2026-12-17T15:20:00+05:30",
+    "source_timestamp_note": "Synthetic demo timestamp for the fixture envelope, not a live market timestamp."
+  },
+  "breakout_beacon": [
+    {"Symbol": "GLENMARK", "param_0": 5.69, "param_1": 4.32, "param_2": "BULL", "param_3": "10:45"},
+    {"Symbol": "ANANDRATHI", "param_0": 3.96, "param_1": 4.28, "param_2": "BULL", "param_3": "09:40"},
+    {"Symbol": "ATHERENERG", "param_0": 5.77, "param_1": 4.19, "param_2": "BULL", "param_3": "09:25"},
+    {"Symbol": "SIEMENS", "param_0": 2.41, "param_1": 3.80, "param_2": "BULL", "param_3": "10:05"},
+    {"Symbol": "HINDCOPPER", "param_0": 4.10, "param_1": -3.50, "param_2": "BEAR", "param_3": "11:12"},
+    {"Symbol": "TCS", "param_0": 1.25, "param_1": 2.60, "param_2": "BULL", "param_3": "10:30"},
+    {"Symbol": "ZOMATO", "param_0": -2.15, "param_1": -3.05, "param_2": "BEAR", "param_3": "10:15"},
+    {"Symbol": "RELIANCE", "param_0": 0.85, "param_1": 1.95, "param_2": "BULL", "param_3": "09:50"}
+  ],
+  "intraday_boost": [
+    {"Symbol": "SIEMENS", "param_0": 3120.5, "param_1": 3100.0, "param_2": 2.90, "param_3": 4.20},
+    {"Symbol": "GLENMARK", "param_0": 1285.4, "param_1": 1275.2, "param_2": 5.69, "param_3": 3.70},
+    {"Symbol": "TATASTEEL", "param_0": 122.85, "param_1": 121.60, "param_2": 2.10, "param_3": 3.10},
+    {"Symbol": "OLAELEC", "param_0": 112.4, "param_1": 109.1, "param_2": 6.40, "param_3": 2.80},
+    {"Symbol": "BEL", "param_0": 408.2, "param_1": 405.0, "param_2": 1.70, "param_3": 2.40},
+    {"Symbol": "IREDA", "param_0": 198.6, "param_1": 195.2, "param_2": 3.30, "param_3": 2.20},
+    {"Symbol": "INFY", "param_0": 1876.0, "param_1": 1862.5, "param_2": 1.10, "param_3": 1.90}
+  ],
+  "top_level_stocks": [
+    {"Symbol": "RELIANCE", "param_0": 2895.0, "param_1": 2888.0, "param_2": 1.25, "param_3": 0.08},
+    {"Symbol": "HDFCBANK", "param_0": 1712.4, "param_1": 1708.2, "param_2": 0.95, "param_3": 0.11},
+    {"Symbol": "TCS", "param_0": 4128.0, "param_1": 4112.5, "param_2": 1.25, "param_3": 0.14},
+    {"Symbol": "BHARTIARTL", "param_0": 1642.7, "param_1": 1638.1, "param_2": 1.48, "param_3": 0.21},
+    {"Symbol": "LTIM", "param_0": 5820.0, "param_1": 5795.0, "param_2": 1.02, "param_3": 0.25},
+    {"Symbol": "HAL", "param_0": 4682.3, "param_1": 4668.0, "param_2": 2.31, "param_3": 0.17}
+  ],
+  "low_level_stocks": [
+    {"Symbol": "IDEA", "param_0": 8.42, "param_1": 8.39, "param_2": -2.70, "param_3": 0.04},
+    {"Symbol": "YESBANK", "param_0": 19.86, "param_1": 19.78, "param_2": -3.10, "param_3": 0.07},
+    {"Symbol": "TATASTEEL", "param_0": 122.85, "param_1": 122.95, "param_2": -1.15, "param_3": 0.09},
+    {"Symbol": "NTPC", "param_0": 342.6, "param_1": 343.1, "param_2": -0.85, "param_3": 0.12},
+    {"Symbol": "ZOMATO", "param_0": 268.4, "param_1": 269.2, "param_2": -2.15, "param_3": 0.13},
+    {"Symbol": "IRFC", "param_0": 132.9, "param_1": 133.4, "param_2": -1.42, "param_3": 0.16}
+  ],
+  "top_gainers": [
+    {"Symbol": "ETERNAL", "param_0": 318.4, "param_1": 310.8, "param_2": 8.42, "param_3": 2.10},
+    {"Symbol": "GLENMARK", "param_0": 1285.4, "param_1": 1275.2, "param_2": 5.69, "param_3": 1.80},
+    {"Symbol": "ATHERENERG", "param_0": 2175.0, "param_1": 2150.0, "param_2": 5.77, "param_3": 1.75},
+    {"Symbol": "MAZDOCK", "param_0": 4382.0, "param_1": 4338.0, "param_2": 4.95, "param_3": 1.60},
+    {"Symbol": "OLAELEC", "param_0": 112.4, "param_1": 109.1, "param_2": 6.40, "param_3": 1.55},
+    {"Symbol": "TATAMOTORS", "param_0": 782.5, "param_1": 771.0, "param_2": 4.12, "param_3": 1.40},
+    {"Symbol": "PERSISTENT", "param_0": 6120.0, "param_1": 6075.0, "param_2": 3.88, "param_3": 1.30},
+    {"Symbol": "DIXON", "param_0": 15840.0, "param_1": 15715.0, "param_2": 3.55, "param_3": 1.20}
+  ],
+  "top_losers": [
+    {"Symbol": "IDEA", "param_0": 8.42, "param_1": 8.18, "param_2": -4.95, "param_3": 1.90},
+    {"Symbol": "YESBANK", "param_0": 19.86, "param_1": 19.55, "param_2": -3.90, "param_3": 1.70},
+    {"Symbol": "TATAMOTORS", "param_0": 782.5, "param_1": 798.0, "param_2": -3.40, "param_3": 1.60},
+    {"Symbol": "HINDCOPPER", "param_0": 156.55, "param_1": 159.5, "param_2": -3.10, "param_3": 1.50},
+    {"Symbol": "ZOMATO", "param_0": 268.4, "param_1": 272.5, "param_2": -2.15, "param_3": 1.30},
+    {"Symbol": "NTPC", "param_0": 342.6, "param_1": 345.8, "param_2": -1.85, "param_3": 1.20},
+    {"Symbol": "SBIN", "param_0": 856.2, "param_1": 862.0, "param_2": -1.40, "param_3": 1.10}
+  ],
+  "high_powered_stocks": [
+    {"Symbol": "RELIANCE", "param_0": 2895.0, "param_1": 2888.0, "param_2": 1.25, "param_3": 2845.60},
+    {"Symbol": "ICICIBANK", "param_0": 1292.4, "param_1": 1288.2, "param_2": 0.75, "param_3": 2210.40},
+    {"Symbol": "SBIN", "param_0": 856.2, "param_1": 854.0, "param_2": 0.40, "param_3": 1875.30},
+    {"Symbol": "HINDCOPPER", "param_0": 156.55, "param_1": 154.65, "param_2": 4.10, "param_3": 910.25},
+    {"Symbol": "OLAELEC", "param_0": 112.4, "param_1": 109.1, "param_2": 6.40, "param_3": 860.15},
+    {"Symbol": "TCS", "param_0": 4128.0, "param_1": 4112.5, "param_2": 1.25, "param_3": 790.80}
+  ]
+}
