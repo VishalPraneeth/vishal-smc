@@ -109,6 +109,22 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 
 #tpanel .ton{width:100%;margin-top:6px;font:700 11.5px Inter,sans-serif;color:#fff;background:linear-gradient(90deg,#2563eb,#22a05a);border:0;border-radius:7px;padding:7px 8px;cursor:pointer;transition:transform .15s,box-shadow .15s}
 #tpanel .ton:hover{transform:translateY(-1px);box-shadow:0 6px 14px -8px rgba(37,99,235,.7)}
+#vstrip{margin-top:10px}
+.vs{border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:#fff;animation:rpin .35s ease both}
+.vs-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.vs-t{font-size:10px;color:var(--muted);letter-spacing:.7px;font-weight:700}
+.vs-chip{font-size:10px;font-weight:700;border-radius:20px;padding:2px 9px;border:1px solid #dbe5f7;background:#f2f6ff;color:#1d4ed8;white-space:nowrap}
+.vs-chip.hot{background:#fdf0f1;border-color:var(--downmid);color:#9b1c2e}
+.vs-chip.warm{background:#fff6e5;border-color:#f2d39b;color:#9a5b00}
+.vs-chip.cool{background:#eef3fe;border-color:#c9d8f8;color:#1d4ed8}
+.vs-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:7px}
+.vs-grid>div{background:#f6f7fa;border-radius:6px;padding:4px 8px;font-size:10px;color:var(--muted);line-height:1.3}
+.vs-grid b{display:block;font:700 14px "JetBrains Mono",monospace;color:var(--ink);margin-top:1px}
+.vs-grid em{display:block;font-style:normal;font-size:9.5px}
+.vs-warm{color:#b7791f}.vs-cool{color:#3b5bdb}
+.vs-intra{font-size:10.5px;color:#3d4556;margin-top:6px}
+.vs-foot{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.4}
+@media (max-width:1100px){.vs-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #rpt{margin-top:12px}
 .rp{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fff;animation:rpin .45s ease both}
 @keyframes rpin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -179,7 +195,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 <div id="modal"><div class="box" id="mbox">
   <div class="mh"><div><h2 id="mname"></h2><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><button id="mx">✕</button></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="matr" title="Supertrend (ATR 14) — multiplier"></select></span><span class="tctl"><select id="mpiv" title="Floor pivots — previous completed session or week"><option value="off">Pivots off</option><option value="daily" selected>Pivots · Daily</option><option value="weekly">Pivots · Weekly</option></select></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
-  <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
+  <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="vstrip"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
   <div class="note">Scroll or pinch to zoom · drag to move · switch each layer above · the last candle updates live every 3 seconds.</div>
 </div></div>
 <script>
@@ -743,7 +759,7 @@ async function loadChart() {
   MS.setData(d.candles.map(({volume, ...c}) => c));
   MS.priceScale().applyOptions({autoScale: true}); MC.priceScale("right").applyOptions({autoScale: true});
   const n = d.candles.length; MC.timeScale().setVisibleLogicalRange({from: Math.max(0, n - ({"1m": 220, "5m": 150, "15m": 130, "60m": 120, "1d": 200}[MTF])), to: n + 6});
-  price(d.ltp, d.prev); layers(); levels(); atrDraw(); tload(); rload(); pivotsDraw();
+  price(d.ltp, d.prev); layers(); levels(); atrDraw(); tload(); vload(); rload(); pivotsDraw();
 }
 function price(ltp, prev) { if (ltp == null) return; const p = prev ? (ltp / prev - 1) * 100 : null; $("mprice").innerHTML = `₹${Number(ltp).toLocaleString("en-IN", {minimumFractionDigits: 2})} · <span class="${p >= 0 ? "up" : "down"}">${pc(p)}</span>`; }
 function candleTick(ltp, time, prev) { liveCandle({ltp, time, prev}); }
@@ -1020,6 +1036,75 @@ function tpanel() {
     r.onmouseenter = () => { TH = t; }; r.onmouseleave = () => { TH = null; };
     r.onclick = () => { if (!MD || t.t_in < MD.candles[0].time) return; const k = MD.candles.findIndex(c => c.time >= t.t_in); if (k >= 0) MC.timeScale().setVisibleLogicalRange({from: k - 60, to: k + 60}); };
   });
+}
+
+// ---------- volatility strip: independent of Smart Money ranking; reads the standalone volatility cache ----------
+let VPROF = null, VSEQ = 0;
+const vpct = p => {
+  if (p == null || !isFinite(p)) return null;
+  const n = Math.max(0, Math.min(100, Math.round(p * 100)));
+  const s = n % 100, suf = (s >= 11 && s <= 13) ? "th" : ({1: "st", 2: "nd", 3: "rd"}[n % 10] || "th");
+  return n + suf;
+};
+const vflag = f => ({suspect_corporate_action: "corporate action unverified", short_intraday_history: "short 5m history"}[f] || String(f).replace(/_/g, " "));
+async function vload() {
+  const el = $("vstrip"); if (!el) return;
+  if (!MSYM || isIdx(MSYM)) { el.innerHTML = ""; VPROF = null; return; }
+  if (VPROF && VPROF.symbol === MSYM) return;
+  const seq = ++VSEQ, sym = MSYM;
+  el.innerHTML = `<div class="vs"><div class="vs-head"><span class="vs-t">RISK · VOLATILITY</span><span class="vs-chip">loading…</span></div></div>`;
+  try {
+    const p = await (await fetch("/api/volatility/profile?symbol=" + encodeURIComponent(sym), {cache: "no-store"})).json();
+    if (seq !== VSEQ || sym !== MSYM) return;
+    VPROF = p; vdraw(p);
+  } catch (e) {
+    if (seq !== VSEQ) return;
+    el.innerHTML = `<div class="vs"><div class="vs-head"><span class="vs-t">RISK · VOLATILITY</span><span class="vs-chip">unavailable</span></div><div class="vs-foot">Could not load the volatility profile right now. The chart and research note are unaffected.</div></div>`;
+  }
+}
+function vdraw(p) {
+  const el = $("vstrip"); if (!el) return;
+  if (!p || p.status !== "ok") {
+    el.innerHTML = `<div class="vs"><div class="vs-head"><span class="vs-t">RISK · VOLATILITY</span><span class="vs-chip">unavailable</span></div><div class="vs-foot">${esc(p && p.reason || "Insufficient verified history for this symbol.")}</div></div>`;
+    return;
+  }
+  const m = p.metrics || {}, pc = p.percentiles || {}, h = p.history || {}, fl = p.flags || [];
+  const rv = (pc.rv20 || {}).p, rvm = (pc.rv20 || {}).m;
+  let chip = "Percentile unavailable", cls = "";
+  if (rv != null) {
+    const n = Math.round(rv * 100);
+    cls = n >= 90 ? "hot" : n >= 75 ? "warm" : n < 20 ? "cool" : "";
+    chip = (n >= 90 ? "Very high" : n >= 75 ? "High" : n >= 40 ? "Normal" : n >= 20 ? "Low" : "Very low") + " · " + vpct(rv) + " pct of own history";
+  }
+  const adr = m.adr20_pct, adrInr = adr != null && p.close != null ? "~₹" + rf(adr / 100 * p.close, 0) + " avg high-low" : "avg high-low";
+  const exp = m.range_expansion_5_60;
+  const regime = exp == null ? "–" : exp < 0.85 ? "▼ Contracting" : exp > 1.15 ? "▲ Expanding" : "→ Steady";
+  const regimeCls = exp == null ? "" : exp < 0.85 ? "vs-cool" : exp > 1.15 ? "vs-warm" : "";
+  const dn = m.downside_vol60, up = m.upside_vol60;
+  const ratio = dn != null && up ? dn / up : null;
+  const fh = m.iv_fh_share20, ivp = (pc.iv_rv20 || {}).p;
+  const intra = fh != null
+    ? `Intraday: first hour = <b>${rf(fh * 100, 0)}%</b> of variance${ivp != null ? ` · 5m RV ${vpct(ivp)} pct` : ""}`
+    : (h.intraday_confidence === "none" || !h.five_m_sessions ? "Intraday: insufficient 5m history" : "Intraday: unavailable");
+  const flags = fl.filter(x => !["volatility_contracting", "volatility_expanding", "downside_dominated"].includes(x)).map(vflag);
+  const foot = [
+    h.daily_sessions ? rf(h.daily_sessions, 0) + " daily sessions" : null,
+    rvm ? rf(rvm, 0) + " prior obs for percentile" : null,
+    h.daily_confidence ? "confidence daily " + h.daily_confidence + (h.intraday_confidence ? " / intraday " + h.intraday_confidence : "") : null,
+    p.as_of ? "as of " + new Date(p.as_of + "T00:00:00").toLocaleDateString("en-IN", {day: "2-digit", month: "short", year: "numeric"}) : null,
+    ...flags
+  ].filter(Boolean).join(" · ");
+  el.innerHTML = `<div class="vs">
+    <div class="vs-head"><span class="vs-t">RISK · VOLATILITY</span><span class="vs-chip ${cls}">${esc(chip)}</span></div>
+    <div class="vs-grid">
+      <div>Typical day<b>${adr == null ? "–" : rf(adr, 2) + "%"}</b><em>${adrInr}</em></div>
+      <div>Current RV20<b>${m.rv20 == null ? "–" : rf(m.rv20, 1) + "%"}</b><em>annualized</em></div>
+      <div>Regime<b class="${regimeCls}">${regime}</b><em>${exp == null ? "5d vs 20d" : "5d vs 20d " + rf(exp, 2) + "×"}</em></div>
+      <div>Downside / upside<b class="${ratio != null && ratio > 1.5 ? "down" : ""}">${ratio == null ? "–" : rf(ratio, 2) + "×"}</b><em>60-session vol</em></div>
+    </div>
+    <div class="vs-intra">${intra}</div>
+    <div class="vs-foot">${esc(foot)}</div>
+  </div>`;
 }
 
 // ---------- research note under the chart: business, results, finances, valuation, industry, economy, SWOT, score ----------
