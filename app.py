@@ -30,6 +30,7 @@ from lab.strategies import STRATEGIES
 from leaders import service as ML
 from vishal import backtest as VB
 from vishal import live as V
+from vishal import ob_alerts as OBA
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8810
@@ -635,6 +636,7 @@ def boot():
     threading.Thread(target=LV.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=SW.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=V.run, kwargs={"log": log}, daemon=True).start()
+    threading.Thread(target=OBA.run, kwargs={"log": log}, daemon=True).start()
 
 
     def slow():

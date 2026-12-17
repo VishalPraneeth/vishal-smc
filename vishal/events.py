@@ -84,6 +84,10 @@ class EventLog:
                 self._rows = self._rows[-self.cap:]
                 self._save()
         for e in added:
+            # Lifecycle events can be recorded for history without paging the
+            # user (``notify=False``).  Older rows without the flag notify.
+            if e.get("notify", True) is False:
+                continue
             try:
                 self.notifier.send(e)
             except Exception:
