@@ -19,11 +19,13 @@ class QualityWarning(TypedDict):
 
 class SourceMeta(TypedDict, total=False):
     name: str
-    page: str
+    page: Optional[str]
     mode: str
     is_live: bool
     label: Optional[str]
     note: Optional[str]
+    endpoint_configured: bool
+    reference_manual_only: bool
 
 
 class VerifiedRecord(TypedDict, total=False):
@@ -101,6 +103,8 @@ class MetaResponse(TypedDict):
     cache_present: bool
     refresh_in_progress: bool
     cache_state: dict[str, Any]
+    local_as_of: Optional[str]
+    local_sync: Optional[dict[str, Any]]
     categories: list[dict[str, Any]]
     verified_fields: dict[str, list[dict[str, Any]]]
     hidden_fields: list[dict[str, Any]]
@@ -121,6 +125,8 @@ class OverviewResponse(TypedDict):
     stale_reason: Optional[str]
     stale_after_seconds: float
     poll_interval_seconds: float
+    local_as_of: Optional[str]
+    local_sync: Optional[dict[str, Any]]
     scope: Literal["all", "fno"]
     scope_label: str
     universe: dict[str, int]
@@ -144,6 +150,8 @@ class CategoryResponse(TypedDict, total=False):
     stale_reason: Optional[str]
     stale_after_seconds: float
     poll_interval_seconds: float
+    local_as_of: Optional[str]
+    local_sync: Optional[dict[str, Any]]
     category: str
     label: str
     note: str

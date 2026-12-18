@@ -22,6 +22,8 @@ h1 span{color:var(--blue)}
 .badge{background:#fff;border:1px solid var(--line);border-radius:20px;padding:3px 10px;font-size:11px;white-space:nowrap}
 .badge b{font-family:"JetBrains Mono",monospace;font-weight:600}
 .badge.demo{background:#fff7e8;border-color:#f0d9a8;color:#7a4d07;font-weight:700}
+.badge.local{background:#eef4ff;border-color:#c7d9fb;color:#1c3f8f;font-weight:700}
+.badge.ref{background:#fff7e8;border-color:#f0d9a8;color:#7a4d07;font-weight:700}
 .badge.stale{background:#fdecef;border-color:#f3bcc7;color:#9b1c2e;font-weight:700}
 .badge.live{background:#e6f6ec;border-color:#b6e0c4;color:#17603a;font-weight:700}
 
@@ -113,12 +115,12 @@ h1 span{color:var(--blue)}
   <div class="top">
     <div>
       <h1>MARKET <span>PULSE</span></h1>
-      <div class="sub">Seven independent source scanners in one monitoring grid. Fields are shown only where the source mapping is verified; unresolved metrics stay hidden. No composite score, trade signals or recommendations.</div>
+      <div class="sub">Seven independent scanners in one monitoring grid. Local mode computes documented non-live proxies from cached 5m/1d bars; fixture mode is synthetic or observed test data; TradeFinder reference mode is manual-only. Fields are shown only where the mapping is verified; unresolved metrics stay hidden. No composite score, trade signals or recommendations.</div>
     </div>
     <div class="badges">
       <span class="badge demo" id="mode-badge">Loading…</span>
       <span class="badge">Scope <b id="scope-badge">All source stocks</b></span>
-      <span class="badge">Source ts <b id="src-ts">—</b></span>
+      <span class="badge"><span id="ts-label">Source ts</span> <b id="src-ts">—</b></span>
       <span class="badge">Retrieved <b id="ret-ts">—</b></span>
       <span class="badge" id="age-badge">Age —</span>
       <span class="badge stale" id="stale-badge" style="display:none">Stale</span>
@@ -133,7 +135,7 @@ h1 span{color:var(--blue)}
       </select>
     </label>
     <span class="mini mono" id="scope-counts">—</span>
-    <button class="btn go" id="refresh" type="button">Refresh source</button>
+    <button class="btn go" id="refresh" type="button">Refresh data</button>
     <span class="mini" id="cache-note"></span>
   </div>
 
@@ -223,19 +225,39 @@ h1 span{color:var(--blue)}
     const m = state.meta;
     if (!m) return;
     const modeBadge = $("mode-badge");
-    const isLive = m.data_mode === "live";
-    modeBadge.className = "badge " + (isLive ? "live" : "demo");
-    const observed = !isLive && m.source && /OBSERVED/i.test(m.source.label || "");
-    modeBadge.textContent = isLive ? "LIVE SOURCE" : (observed ? "OBSERVED FIXTURE — NOT LIVE" : "DEMO FIXTURE — NOT LIVE");
+    const mode = m.data_mode || "fixture";
+    const isReference = mode === "reference";
+    const isLocal = mode === "local";
+    const isFixture = !isReference && !isLocal;
+    modeBadge.className = "badge " + (isReference ? "ref" : isLocal ? "local" : "demo");
+    const observed = isFixture && m.source && /OBSERVED/i.test(m.source.label || "");
+    modeBadge.textContent = isReference
+      ? "TRADEFINDER REFERENCE — MANUAL ONLY"
+      : isLocal
+        ? "LOCAL COMPUTED — NON-LIVE"
+        : (observed ? "OBSERVED FIXTURE — NOT LIVE" : "DEMO FIXTURE — NOT LIVE");
+    $("ts-label").textContent = isLocal ? "Latest 5m bar" : isReference ? "Reference ts" : "Source ts";
     $("src-ts").textContent = fmtTime(m.source_timestamp);
+    $("src-ts").title = m.source_timestamp_note || "";
     $("ret-ts").textContent = fmtTime(m.retrieved_at);
     $("scope-badge").textContent = m.scope_label || (state.scope === "fno" ? "F&O stocks only" : "All source stocks");
     const stale = $("stale-badge");
     stale.style.display = m.stale ? "inline-block" : "none";
     stale.title = m.stale_reason ? "Reason: " + m.stale_reason : "";
-    $("cache-note").textContent = m.cache_present
-      ? ("Cache age limit " + fmtAge(m.stale_after_seconds) + " · poll " + fmtAge(m.poll_interval_seconds))
-      : "No cached response";
+    if (isReference) {
+      $("cache-note").textContent = "Manual reference only · automatic polling disabled";
+    } else if (isLocal) {
+      const sync = m.local_sync || {};
+      let localNote = m.cache_present ? "Local computed (non-live)" : "No local snapshot yet";
+      localNote += " · refresh syncs current 5m bars";
+      if (sync.synced_at) localNote += " · synced " + fmtTime(sync.synced_at);
+      $("cache-note").textContent = localNote + " · poll " + fmtAge(m.poll_interval_seconds);
+    } else {
+      $("cache-note").textContent = m.cache_present
+        ? ("Non-live fixture · cache age limit " + fmtAge(m.stale_after_seconds) + " · poll " + fmtAge(m.poll_interval_seconds))
+        : "No cached response";
+    }
+    updateRefreshButton();
     renderFreshness();
     renderWarnings();
   }
@@ -267,14 +289,19 @@ h1 span{color:var(--blue)}
   function renderDemoNotice() {
     const m = state.meta;
     if (!m) return;
-    if (m.data_mode !== "live") {
+    const mode = m.data_mode || "fixture";
+    if (mode === "local") {
+      const label = (m.source && m.source.label) || "LOCAL COMPUTED — NON-LIVE (today's local 5m bars)";
+      const note = (m.source && m.source.note) || "Calculated by the local engine from Yahoo-derived local bars with current-session 5m sync; not TradeFinder vendor data.";
+      notice(label + ". " + note, "warn");
+    } else if (mode === "reference") {
+      const label = (m.source && m.source.label) || "TRADEFINDER REFERENCE — MANUAL ONLY";
+      const note = (m.source && m.source.note) || "Manual reference fetch only; not refreshed automatically.";
+      notice(label + ". " + note, "info");
+    } else {
       const label = (m.source && m.source.label) || "DEMO FIXTURE - synthetic sample, not live TradeFinder data";
       const note = (m.source && m.source.note) || "Fixture mode only; not live market data.";
       notice(label + ". " + note, "warn");
-    } else if (m.source_timestamp_note) {
-      notice(m.source_timestamp_note, "info");
-    } else if (!state.refreshing) {
-      notice("", "info");
     }
   }
 
@@ -493,6 +520,7 @@ h1 span{color:var(--blue)}
     clearTimeout(state.pollTimer);
     const m = state.meta;
     if (!m) return;
+    if (m.data_mode === "reference") return;  // manual-only: never auto-refresh reference mode
     const ms = Math.max(15000, (Number(m.poll_interval_seconds) || 60) * 1000);
     state.pollTimer = setTimeout(async () => {
       try {
@@ -502,10 +530,18 @@ h1 span{color:var(--blue)}
     }, ms);
   }
 
+  function refreshButtonLabel() {
+    const mode = (state.meta && state.meta.data_mode) || "local";
+    if (state.refreshing) return mode === "local" ? "Syncing 5m bars…" : "Refreshing…";
+    if (mode === "reference") return "Refresh reference (manual)";
+    if (mode === "local") return "Sync 5m bars & refresh";
+    return "Refresh fixture";
+  }
+
   function updateRefreshButton() {
     const btn = $("refresh");
     btn.disabled = state.refreshing;
-    btn.textContent = state.refreshing ? "Refreshing…" : "Refresh source";
+    btn.textContent = refreshButtonLabel();
   }
 
   async function doRefresh(force, silent) {
@@ -515,7 +551,9 @@ h1 span{color:var(--blue)}
     try {
       const res = await api("/api/market-pulse/refresh" + (force ? "?force=1" : "?force=0"), {method: "POST"});
       if (force && !silent) {
-        const kind = res.data_mode === "live" ? "live source" : "demo fixture";
+        const kind = res.data_mode === "reference"
+          ? "manual TradeFinder reference"
+          : res.data_mode === "local" ? "local computed (non-live, 5m synced)" : "fixture (non-live)";
         notice("Refresh succeeded (" + res.status + ", " + kind + "). Counts: " + Object.values(res.constituent_counts || {}).join(" / "), "info");
       }
       await loadMeta();
@@ -582,6 +620,10 @@ h1 span{color:var(--blue)}
       await loadOverview();
       await loadAllCategories();
       renderHeader();
+      if (state.meta && state.meta.data_mode === "local" && state.meta.stale) {
+        notice("Syncing current 5m bars…", "info");
+        doRefresh(false, true);
+      }
     } catch (e) {
       notice("Could not load Market Pulse: " + e.message, "err");
     }

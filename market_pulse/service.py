@@ -50,14 +50,22 @@ class PulseService:
 
     def __init__(self, *, cache_path=None, fixture_path=None, mode=None, token=None,
                  api_url=None, timeout=10.0, poll_interval=None, stale_after=None,
-                 clock=None, retrieve_fn=None, fno_provider=None, cache=None):
-        self.mode = (mode or CFG.env_source_mode()).strip().lower()
-        if self.mode not in ("fixture", "live"):
-            self.mode = "fixture"
+                 clock=None, retrieve_fn=None, fno_provider=None, cache=None,
+                 manual_reference=False, data_dir=None, as_of=None,
+                 bar_sync=None, bar_sync_fn=None, bar_sync_cache_path=None):
+        self.mode = CFG.normalize_mode(mode or CFG.env_source_mode(), default="local")
+        if self.mode not in CFG.MODES:
+            self.mode = "local"
         self.fixture_path = fixture_path or CFG.FIXTURE_PATH
         self.token = token
         self.api_url = api_url or CFG.env_api_url()
         self.timeout = timeout
+        self.manual_reference = bool(manual_reference)
+        self.data_dir = data_dir
+        self.as_of = as_of
+        self.bar_sync = bar_sync
+        self.bar_sync_fn = bar_sync_fn
+        self.bar_sync_cache_path = bar_sync_cache_path
         self.poll_interval = float(poll_interval if poll_interval is not None else CFG.poll_interval_seconds())
         self.stale_after = float(stale_after if stale_after is not None else CFG.stale_after_seconds())
         self.clock = clock or _default_clock
@@ -76,8 +84,29 @@ class PulseService:
         }
 
     def _default_retrieve(self):
-        return DS.retrieve(self.mode, fixture_path=self.fixture_path, token=self.token,
-                           api_url=self.api_url, timeout=self.timeout)
+        sync = False
+        if self.mode == "local":
+            if self.bar_sync is not None:
+                sync = bool(self.bar_sync)
+            else:
+                # Production default (no custom data_dir/as_of) syncs current
+                # 5m bars before computing.  Explicit data_dir/as_of is used by
+                # offline/synthetic runs and cached deterministic queries.
+                sync = self.as_of is None and self.data_dir is None
+        return DS.retrieve(
+            self.mode,
+            fixture_path=self.fixture_path,
+            token=self.token,
+            api_url=self.api_url,
+            timeout=self.timeout,
+            manual_reference=self.manual_reference,
+            data_dir=self.data_dir,
+            as_of=self.as_of,
+            sync=sync,
+            sync_fn=self.bar_sync_fn,
+            sync_cache_path=self.bar_sync_cache_path,
+            sync_now=self._now() if sync else None,
+        )
 
     def _now(self):
         return _aware(self.clock())
@@ -136,11 +165,28 @@ class PulseService:
             age = max(0.0, (now - retrieved).total_seconds())
         stale = False
         reason = None
+        is_local = snapshot.get("data_mode") == "local"
+        local_synced_present = False
         if age is None:
             stale, reason = True, "missing_retrieval_timestamp"
         elif age > self.stale_after:
             stale, reason = True, "cache_age"
-        if not stale:
+        if not stale and is_local:
+            synced = V.parse_timestamp(snapshot.get("local_synced_at"))
+            if synced is not None:
+                local_synced_present = True
+                sync_age = max(0.0, (now - synced).total_seconds())
+                if sync_age > self.stale_after:
+                    stale, reason = True, "local_sync_age"
+                else:
+                    as_of = snapshot.get("local_as_of")
+                    if as_of and str(as_of) != now.date().isoformat():
+                        stale, reason = True, "stale_session_date"
+            else:
+                src = V.parse_timestamp(snapshot.get("source_timestamp"))
+                if src is not None and (now - src).total_seconds() > self.stale_after:
+                    stale, reason = True, "source_timestamp_age"
+        elif not stale and not local_synced_present:
             src = V.parse_timestamp(snapshot.get("source_timestamp"))
             if src is not None and (now - src).total_seconds() > self.stale_after:
                 stale, reason = True, "source_timestamp_age"
@@ -154,7 +200,7 @@ class PulseService:
             "stale_after_seconds": self.stale_after,
             "poll_interval_seconds": self.poll_interval,
             "data_mode": snapshot.get("data_mode", self.mode),
-            "demo": bool(snapshot.get("demo", snapshot.get("data_mode") != "live")),
+            "demo": bool(snapshot.get("demo", snapshot.get("data_mode") == "fixture")),
         }
 
     def _is_fresh(self, snapshot, now=None):
@@ -196,6 +242,18 @@ class PulseService:
 
     def _refresh_impl(self, force=False, block=False):
         now = self._now()
+        if self.mode == "reference" and (not self.manual_reference or not force):
+            with self._lock:
+                cached = self._load_cache_locked()
+            if not self.manual_reference:
+                error = "TradeFinder reference mode is manual-only; explicit manual_reference=True is required"
+                message = "reference mode disabled for automatic refresh; no request was made"
+            else:
+                error = "TradeFinder reference mode is manual-only; automatic refresh is disabled"
+                message = "reference mode was not contacted by a non-forced refresh"
+            return self._refresh_summary(
+                False, "manual_only", cached, error=error, message=message,
+            )
         if not force:
             with self._lock:
                 snap = self._load_cache_locked()
@@ -225,8 +283,8 @@ class PulseService:
                 raw = self._retrieve_fn()
                 retrieved_at = self._now().isoformat(timespec="seconds")
                 source_info = {
-                    "endpoint_configured": bool(self.api_url) and self.mode == "live",
-                    "live_source_available": self.mode == "live",
+                    "endpoint_configured": bool(self.api_url) and self.mode == "reference",
+                    "reference_manual_only": self.mode == "reference",
                 }
                 snapshot = NORM.normalize_response(
                     raw, mode=self.mode, retrieved_at=retrieved_at, source_info=source_info
@@ -289,14 +347,34 @@ class PulseService:
             source = dict(snap.get("source") or {})
             warnings = list(snap.get("warnings") or [])
         else:
-            source = {
-                "name": CFG.SOURCE_NAME,
-                "page": CFG.SOURCE_PAGE,
-                "mode": self.mode,
-                "is_live": self.mode == "live",
-                "label": None,
-                "note": None,
-            }
+            if self.mode == "local":
+                no_data_source = {
+                    "name": CFG.LOCAL_SOURCE_NAME,
+                    "page": None,
+                    "mode": self.mode,
+                    "is_live": False,
+                    "label": CFG.LOCAL_DATA_LABEL,
+                    "note": CFG.LOCAL_DATA_NOTE,
+                }
+            elif self.mode == "reference":
+                no_data_source = {
+                    "name": CFG.SOURCE_NAME,
+                    "page": CFG.SOURCE_PAGE,
+                    "mode": self.mode,
+                    "is_live": True,
+                    "label": CFG.REFERENCE_LABEL,
+                    "note": CFG.REFERENCE_NOTE,
+                }
+            else:
+                no_data_source = {
+                    "name": CFG.SOURCE_NAME,
+                    "page": CFG.SOURCE_PAGE,
+                    "mode": self.mode,
+                    "is_live": False,
+                    "label": "DEMO FIXTURE - synthetic sample, not live TradeFinder data",
+                    "note": "Fixture mode only; not live market data.",
+                }
+            source = no_data_source
             warnings = [V.warning("no_data", initial_error or "no successful Market Pulse response is cached")]
             fresh = {
                 "retrieved_at": None,
@@ -308,7 +386,7 @@ class PulseService:
                 "stale_after_seconds": self.stale_after,
                 "poll_interval_seconds": self.poll_interval,
                 "data_mode": self.mode,
-                "demo": self.mode != "live",
+                "demo": self.mode == "fixture",
             }
         state["refresh_in_progress"] = self._refresh_lock.locked()
         return {
@@ -328,6 +406,8 @@ class PulseService:
             "cache_present": snap is not None,
             "refresh_in_progress": state["refresh_in_progress"],
             "cache_state": state,
+            "local_as_of": (snap or {}).get("local_as_of"),
+            "local_sync": (snap or {}).get("local_sync"),
             "categories": CFG.meta_categories(),
             "verified_fields": CFG.verified_fields_meta(),
             "hidden_fields": CFG.HIDDEN_FIELDS,
@@ -371,6 +451,8 @@ class PulseService:
             "stale_reason": fresh["stale_reason"],
             "stale_after_seconds": fresh["stale_after_seconds"],
             "poll_interval_seconds": fresh["poll_interval_seconds"],
+            "local_as_of": snap.get("local_as_of"),
+            "local_sync": snap.get("local_sync"),
             "scope": scope,
             "scope_label": CFG.SCOPE_LABELS[scope],
             "universe": universe,
@@ -415,6 +497,8 @@ class PulseService:
             "stale_reason": fresh["stale_reason"],
             "stale_after_seconds": fresh["stale_after_seconds"],
             "poll_interval_seconds": fresh["poll_interval_seconds"],
+            "local_as_of": snap.get("local_as_of"),
+            "local_sync": snap.get("local_sync"),
             "category": cat,
             "note": CFG.CATEGORY_NOTES[cat],
             **view,

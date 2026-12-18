@@ -1,7 +1,8 @@
-"""Fixture-based tests for the standalone Market Pulse module.
+"""Offline tests for the standalone Market Pulse module.
 
-No test makes an external network request.  All services use a temporary
-cache directory and either the bundled demo fixture or an in-memory payload.
+No test makes an external network request.  Services use temporary caches and
+either the bundled demo/observed fixtures, in-memory payloads, or synthetic
+local bar pickles written to a temporary directory.
 """
 import copy
 import json
@@ -12,12 +13,17 @@ import time
 import unittest
 import unittest.mock as mock
 import urllib.error
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import numpy as np
+import pandas as pd
+
+from market_pulse import bar_sync as BS
 from market_pulse import config as CFG
 from market_pulse import data_source as DS
+from market_pulse import local_engine as LE
 from market_pulse import normalizer as NORM
 from market_pulse import scanners as SC
 from market_pulse import validation as V
@@ -82,6 +88,76 @@ def make_service(tmpdir, raw=None, *, clock=None, mode="fixture", fno=None,
     return svc, calls, payload
 
 
+def bars_frame(rows):
+    """Build an OHLCV frame with a naive IST-like DatetimeIndex."""
+    idx = pd.DatetimeIndex([r[0] for r in rows])
+    return pd.DataFrame(
+        [r[1:] for r in rows],
+        index=idx,
+        columns=["open", "high", "low", "close", "volume"],
+        dtype=float,
+    )
+
+
+def daily_frame(rows):
+    idx = pd.DatetimeIndex([r[0] for r in rows])
+    return pd.DataFrame(
+        [r[1:] for r in rows],
+        index=idx,
+        columns=["open", "high", "low", "close", "volume"],
+        dtype=float,
+    )
+
+
+def write_local_bars(root, symbol, intraday, daily):
+    root = Path(root)
+    for sub, frame in (("5m", intraday), ("1d", daily)):
+        folder = root / "bars" / sub
+        folder.mkdir(parents=True, exist_ok=True)
+        if frame is not None:
+            frame.to_pickle(folder / f"{symbol}.pkl")
+
+
+def synthetic_local_dataset(root):
+    """Two usable symbols plus missing/session-invalid warning cases."""
+    alpha_intraday = bars_frame([
+        ("2026-12-17 09:15", 1.0, 2.0, 0.5, 1.5, 0),        # zero-volume anomaly, excluded
+        ("2026-12-17 09:20", 104, 106, 103, 105, 1000),
+        ("2026-12-17 09:25", 105, 107, 104, 106, 2000),
+        ("2026-12-17 09:30", 106, 108, 105, 107, 1500),
+        ("2026-12-17 09:35", 107, 110, 106, 109, 2500),    # first BULL break
+        ("2026-12-17 09:40", 109, 109, 100, 101, 3000),    # first BEAR break
+        ("2026-12-17 09:45", 101, 102, 99, 100, 1000),
+    ])
+    alpha_daily = daily_frame([
+        ("2026-12-14", 99, 101, 98, 100, 10000),
+        ("2026-12-15", 100, 102, 99, 101, 10000),
+        ("2026-12-16", 102, 104, 101, 103, 10000),
+    ])
+    beta_intraday = bars_frame([
+        ("2026-12-17 09:20", 200, 202, 199, 201, 500),
+        ("2026-12-17 09:25", 201, 203, 200, 202, 500),
+        ("2026-12-17 09:30", 202, 205, 201, 204, 500),
+        ("2026-12-17 09:35", 204, 206, 203, 205, 500),
+    ])
+    beta_daily = daily_frame([
+        ("2026-12-14", 198, 200, 197, 199, 5000),
+        ("2026-12-15", 199, 201, 198, 200, 5000),
+        ("2026-12-16", 201, 203, 200, 202, 5000),
+    ])
+    write_local_bars(root, "ALPHA", alpha_intraday, alpha_daily)
+    write_local_bars(root, "BETA", beta_intraday, beta_daily)
+    # GAMMA has a session but no daily history file -> warning, skipped.
+    write_local_bars(root, "GAMMA", beta_intraday, None)
+    # DELTA has only a zero-volume bar -> no valid session bars, skipped.
+    write_local_bars(root, "DELTA", bars_frame([
+        ("2026-12-17 09:15", 1.0, 2.0, 0.5, 1.5, 0),
+    ]), beta_daily)
+    # NIFTY must never enter the stock universe.
+    write_local_bars(root, "NIFTY", beta_intraday, beta_daily)
+    return root
+
+
 class ParsingAndNormalizationTest(unittest.TestCase):
     def _norm(self, raw, mode="fixture", retrieved_at="2026-12-17T15:22:00+05:30"):
         return NORM.normalize_response(raw, mode=mode, retrieved_at=retrieved_at)
@@ -121,9 +197,10 @@ class ParsingAndNormalizationTest(unittest.TestCase):
     def test_wrapped_source_timestamp_extracted(self):
         cats = payload_categories()
         raw = {"payload": {"data": cats}, "timestamp": "2026-12-17T09:45:00+05:30"}
-        snap = self._norm(raw, mode="live")
+        snap = self._norm(raw, mode="reference")
         self.assertEqual(snap["source_timestamp"], "2026-12-17T09:45:00+05:30")
         self.assertFalse(snap["demo"])
+        self.assertTrue(snap["source"]["is_live"])
 
     def test_missing_category_and_non_list_are_safe_partial(self):
         raw = {"top_gainers": [{"Symbol": "TCS", "param_2": 1.25}]}
@@ -624,23 +701,59 @@ class ServiceAndScannerTest(unittest.TestCase):
                          "Synthetic demo timestamp for the fixture envelope, not a live market timestamp.")
         self.assertFalse(meta["source"]["is_live"])
 
-    def test_live_mode_without_token_fails_cleanly_without_network(self):
+    def test_reference_mode_is_manual_only_and_token_gated_without_network(self):
         with tempfile.TemporaryDirectory() as d:
             svc = PulseService(
-                cache_path=Path(d) / "cache.json", mode="live", token="",
+                cache_path=Path(d) / "cache.json", mode="reference", token="",
                 clock=self.clock, fno_provider=lambda: sorted(FNO_STUB),
             )
             res = svc.refresh(force=True)
             self.assertFalse(res["ok"])
-            self.assertEqual(res["status"], "failed")
-            self.assertIn("MARKET_PULSE_API_TOKEN", res["error"])
+            self.assertEqual(res["status"], "manual_only")
+            self.assertIn("manual-only", res["error"])
             self.assertFalse(res["cached_preserved"])
             meta = svc.meta()
-            self.assertEqual(meta["data_mode"], "live")
+            self.assertEqual(meta["data_mode"], "reference")
             self.assertFalse(meta["cache_present"])
             self.assertFalse(meta["demo"])
+            self.assertTrue(meta["source"]["is_live"])
+            self.assertIn("MANUAL ONLY", meta["source"]["label"])
 
-    def test_stale_cache_never_masks_live_mode(self):
+            # Explicit manual enablement still requires the user's own token.
+            svc2 = PulseService(
+                cache_path=Path(d) / "cache2.json", mode="reference", token="",
+                manual_reference=True, clock=self.clock,
+                fno_provider=lambda: sorted(FNO_STUB),
+            )
+            res2 = svc2.refresh(force=True)
+            self.assertFalse(res2["ok"])
+            self.assertEqual(res2["status"], "failed")
+            self.assertIn("MARKET_PULSE_API_TOKEN", res2["error"])
+
+    def test_reference_mode_non_forced_refresh_never_fetches(self):
+        calls = {"n": 0}
+
+        def retrieve():
+            calls["n"] += 1
+            return {"top_gainers": []}
+
+        with tempfile.TemporaryDirectory() as d:
+            svc = PulseService(
+                cache_path=Path(d) / "cache.json", mode="reference", token="test",
+                manual_reference=True, clock=self.clock,
+                fno_provider=lambda: sorted(FNO_STUB), retrieve_fn=retrieve,
+            )
+            res = svc.refresh(force=False)
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["status"], "manual_only")
+            self.assertEqual(calls["n"], 0)
+            # A forced manual refresh is allowed to call the source.
+            forced = svc.refresh(force=True)
+            self.assertTrue(forced["ok"])
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(forced["data_mode"], "reference")
+
+    def test_stale_cache_never_masks_reference_mode(self):
         shared = Path(self.tmp.name) / "shared_cache.json"
         fx = PulseService(
             cache_path=shared, mode="fixture", clock=self.clock,
@@ -650,23 +763,26 @@ class ServiceAndScannerTest(unittest.TestCase):
         self.assertEqual(fx.overview()["data_mode"], "fixture")
         calls = {"n": 0}
 
-        def live_retrieve():
+        def reference_retrieve():
             calls["n"] += 1
             return {"status": "SUCCESS", "payload": {"data": {"top_gainers": [
                 {"Symbol": "TCS", "param_0": 100, "param_1": 99, "param_2": 1.01, "param_3": 2.5}
             ]}}}
 
-        lv = PulseService(
-            cache_path=shared, mode="live", token="test-token", clock=self.clock,
-            fno_provider=lambda: sorted(FNO_STUB), retrieve_fn=live_retrieve,
+        ref = PulseService(
+            cache_path=shared, mode="reference", token="test-token", manual_reference=True,
+            clock=self.clock, fno_provider=lambda: sorted(FNO_STUB),
+            retrieve_fn=reference_retrieve,
         )
-        ov = lv.overview()
+        ov = ref.overview()
         self.assertEqual(calls["n"], 1)
-        self.assertEqual(ov["data_mode"], "live")
+        self.assertEqual(ov["data_mode"], "reference")
         self.assertFalse(ov["demo"])
+        self.assertTrue(ov["source"]["is_live"])
+        self.assertIn("MANUAL ONLY", ov["source"]["label"])
         self.assertEqual(ov["counts"]["top_gainers"]["constituent_count"], 1)
-        self.assertEqual(lv.category("top_gainers")["records"][0]["symbol"], "TCS")
-        self.assertNotEqual(CFG.cache_path_for_mode("live"), CFG.cache_path_for_mode("fixture"))
+        self.assertEqual(ref.category("top_gainers")["records"][0]["symbol"], "TCS")
+        self.assertNotEqual(CFG.cache_path_for_mode("reference"), CFG.cache_path_for_mode("fixture"))
 
     def test_existing_fno_universe_reused_when_present(self):
         if not CFG.FNO_META_PATH.exists():
@@ -678,11 +794,25 @@ class ServiceAndScannerTest(unittest.TestCase):
 
 
 class DataSourceTest(unittest.TestCase):
-    def test_local_env_file_configures_live_mode_without_committing_token(self):
+    def test_default_mode_is_local_and_env_aliases_are_normalized(self):
+        with tempfile.TemporaryDirectory() as d:
+            missing_env = Path(d) / ".env"
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with mock.patch.object(CFG, "ENV_FILE", missing_env):
+                    self.assertEqual(CFG.env_source_mode(), "local")
+                    self.assertEqual(CFG.normalize_mode("demo"), "fixture")
+                    self.assertEqual(CFG.normalize_mode("observed"), "fixture")
+                    self.assertEqual(CFG.normalize_mode("live"), "reference")
+                    self.assertEqual(CFG.normalize_mode("tradefinder"), "reference")
+                    self.assertNotEqual(CFG.cache_path_for_mode("local"), CFG.cache_path_for_mode("fixture"))
+                    self.assertNotEqual(CFG.cache_path_for_mode("local"), CFG.cache_path_for_mode("reference"))
+                    self.assertNotEqual(CFG.cache_path_for_mode("fixture"), CFG.cache_path_for_mode("reference"))
+
+    def test_local_env_file_configures_reference_mode_without_committing_token(self):
         with tempfile.TemporaryDirectory() as d:
             env_file = Path(d) / ".env"
             env_file.write_text(
-                "# local live settings\n"
+                "# local reference settings\n"
                 "MARKET_PULSE_SOURCE=live\n"
                 "MARKET_PULSE_API_TOKEN='secret-token'\n"
                 "MARKET_PULSE_POLL_SECONDS=30\n",
@@ -690,7 +820,7 @@ class DataSourceTest(unittest.TestCase):
             )
             with mock.patch.dict(os.environ, {}, clear=True):
                 with mock.patch.object(CFG, "ENV_FILE", env_file):
-                    self.assertEqual(CFG.env_source_mode(), "live")
+                    self.assertEqual(CFG.env_source_mode(), "reference")
                     self.assertEqual(CFG.env_token(), "secret-token")
                     self.assertEqual(CFG.poll_interval_seconds(), 30.0)
                     # Real environment variables take precedence over .env.
@@ -706,6 +836,32 @@ class DataSourceTest(unittest.TestCase):
         with self.assertRaises(DS.SourceError):
             DS.retrieve("not-a-mode")
 
+    def test_reference_retrieve_is_manual_gated_before_network(self):
+        called = {"n": 0}
+
+        def opener(*a, **k):
+            called["n"] += 1
+            raise AssertionError("opener must not be called when manual gate is off")
+
+        with self.assertRaises(DS.SourceError) as ctx:
+            DS.retrieve(
+                "reference", token="secret-token", manual_reference=False,
+                api_url="https://example.invalid/api_be/data/market_pulse",
+                opener=opener,
+            )
+        self.assertIn("manual-only", str(ctx.exception))
+        self.assertEqual(called["n"], 0)
+        # Legacy alias still maps to the same manual-gated reference mode.
+        with self.assertRaises(DS.SourceError) as ctx2:
+            DS.retrieve("live", token="secret-token", manual_reference=False, opener=opener)
+        self.assertIn("manual-only", str(ctx2.exception))
+        self.assertEqual(called["n"], 0)
+
+    def test_local_retrieve_missing_data_raises_local_data_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(LE.LocalDataError):
+                DS.retrieve("local", data_dir=Path(d))
+
     def test_live_requires_token_before_any_request(self):
         called = {"n": 0}
 
@@ -718,11 +874,10 @@ class DataSourceTest(unittest.TestCase):
         self.assertIn("MARKET_PULSE_API_TOKEN", str(ctx.exception))
         self.assertEqual(called["n"], 0)
 
-    def test_live_fetch_builds_request_and_parses_json(self):
-        seen = {}
-
+    def _json_response(self, payload, status=200):
         class Resp:
-            status = 200
+            def __init__(self):
+                self.status = status
 
             def __enter__(self):
                 return self
@@ -731,27 +886,56 @@ class DataSourceTest(unittest.TestCase):
                 return False
 
             def read(self):
-                return json.dumps({"payload": {"data": {"top_gainers": []}}}).encode()
+                return json.dumps(payload).encode()
+
+        return Resp()
+
+    def test_live_fetch_builds_request_and_parses_json(self):
+        seen = {"requests": []}
 
         def opener(req, timeout=None):
-            seen["url"] = req.full_url
-            seen["auth"] = req.get_header("Authorization")
-            seen["timeout"] = timeout
-            return Resp()
+            headers = {k.lower(): v for k, v in req.headers.items()}
+            seen["requests"].append({
+                "url": req.full_url,
+                "headers": headers,
+                "timeout": timeout,
+            })
+            if req.full_url.endswith("/servertime"):
+                return self._json_response({"payload": {"data": "1797569378000"}})
+            return self._json_response({"payload": {"data": {"top_gainers": []}}})
 
         raw = DS.fetch_live(api_url="https://example.invalid/api_be/data/market_pulse",
                             token="secret-token", timeout=3.5, opener=opener)
-        self.assertEqual(seen["url"], "https://example.invalid/api_be/data/market_pulse")
-        self.assertEqual(seen["auth"], "Bearer secret-token")
-        self.assertEqual(seen["timeout"], 3.5)
+        self.assertEqual(len(seen["requests"]), 2)
+        time_req, data_req = seen["requests"]
+        self.assertEqual(time_req["url"], "https://example.invalid/api_be/servertime")
+        self.assertNotIn("authorization", time_req["headers"])
+        self.assertEqual(data_req["url"], "https://example.invalid/api_be/data/market_pulse")
+        self.assertEqual(data_req["headers"].get("authorization"), "Bearer secret-token")
+        self.assertEqual(data_req["headers"].get("content-type"), "application/json")
+        # Source frontend accessToken derivation for server time 1797569378000.
+        self.assertEqual(data_req["headers"].get("accesstoken"), "426415")
+        self.assertEqual(time_req["timeout"], 3.5)
+        self.assertEqual(data_req["timeout"], 3.5)
         self.assertEqual(raw, {"payload": {"data": {"top_gainers": []}}})
+
+    def test_access_token_derivation_matches_source_algorithm(self):
+        self.assertEqual(DS.access_token_for_time(1797569378000), "426415")
+        self.assertEqual(DS.access_token_for_time(1797569408000), "912954")
+        self.assertEqual(DS.access_token_for_time("1797569378000"), "426415")
+        self.assertEqual(DS.access_token_for_time(0), "808824")
+        self.assertEqual(DS._server_time_url("https://example.invalid/api_be/data/market_pulse"),
+                         "https://example.invalid/api_be/servertime")
 
     def test_live_http_error_and_invalid_json_raise_source_error(self):
         def http_err(req, timeout=None):
+            if req.full_url.endswith("/servertime"):
+                return self._json_response({"payload": {"data": "1797569378000"}})
             raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", None, None)
 
         with self.assertRaises(DS.SourceError) as ctx:
-            DS.fetch_live(api_url="https://example.invalid/x", token="t", opener=http_err)
+            DS.fetch_live(api_url="https://example.invalid/api_be/data/market_pulse",
+                          token="t", opener=http_err)
         self.assertIn("401", str(ctx.exception))
 
         class BadResp:
@@ -766,19 +950,498 @@ class DataSourceTest(unittest.TestCase):
             def read(self):
                 return b"not-json"
 
-        with self.assertRaises(DS.SourceError):
-            DS.fetch_live(api_url="https://example.invalid/x", token="t",
-                          opener=lambda req, timeout=None: BadResp())
+        def invalid_json(req, timeout=None):
+            if req.full_url.endswith("/servertime"):
+                return self._json_response({"payload": {"data": "1797569378000"}})
+            return BadResp()
 
-    def test_live_wrapper_normalizes_as_live_not_demo(self):
+        with self.assertRaises(DS.SourceError):
+            DS.fetch_live(api_url="https://example.invalid/api_be/data/market_pulse",
+                          token="t", opener=invalid_json)
+
+    def test_live_requires_valid_server_time(self):
+        def bad_time(req, timeout=None):
+            return self._json_response({"payload": {"data": "not-a-time"}})
+
+        with self.assertRaises(DS.SourceError) as ctx:
+            DS.fetch_live(api_url="https://example.invalid/api_be/data/market_pulse",
+                          token="t", opener=bad_time)
+        self.assertIn("source time", str(ctx.exception))
+
+    def test_reference_wrapper_normalizes_as_manual_reference_not_demo(self):
         raw = {"status": "SUCCESS", "payload": {"data": {"top_gainers": [
             {"Symbol": "tcs", "param_2": 1.25, "param_3": 99.9}
         ]}}}
-        snap = NORM.normalize_response(raw, mode="live", retrieved_at="2026-12-17T10:00:00+05:30")
-        self.assertEqual(snap["data_mode"], "live")
+        snap = NORM.normalize_response(raw, mode="reference", retrieved_at="2026-12-17T10:00:00+05:30")
+        self.assertEqual(snap["data_mode"], "reference")
         self.assertFalse(snap["demo"])
-        self.assertIsNone(snap["source"]["label"])
+        self.assertTrue(snap["source"]["is_live"])
+        self.assertEqual(snap["source"]["label"], "TRADEFINDER REFERENCE — MANUAL ONLY")
         self.assertEqual(snap["categories"]["top_gainers"], [{"symbol": "TCS", "change_pct": 1.25, "rfac": 99.9}])
+
+
+class LocalEngineTest(unittest.TestCase):
+    def test_intraday_cleaning_excludes_zero_volume_and_invalid_ohlc(self):
+        raw = bars_frame([
+            ("2026-12-17 09:15", 1.0, 2.0, 0.5, 1.5, 0),       # zero volume excluded
+            ("2026-12-17 09:20", 100, 102, 99, 101, 10),
+            ("2026-12-17 09:25", 100, 99, 101, 100, 10),      # invalid high < low
+            ("2026-12-17 09:30", 101, 104, 100, 103, 20),
+            ("2026-12-16 15:25", 90, 91, 89, 90, 5),          # previous session
+        ])
+        norm = LE.normalize_intraday(raw)
+        session = LE.select_session_bars(norm, date(2026, 12, 17))
+        times = [ts.strftime("%H:%M") for ts in session.index]
+        self.assertEqual(times, ["09:20", "09:30"])
+        self.assertTrue((session["volume"] > 0).all())
+        # A cutoff keeps only bars up to that time.
+        cutoff = LE.select_session_bars(norm, date(2026, 12, 17), cutoff="2026-12-17 09:20")
+        self.assertEqual([ts.strftime("%H:%M") for ts in cutoff.index], ["09:20"])
+
+    def test_previous_daily_bars_strictly_before_session_and_holiday_filter(self):
+        daily = daily_frame([
+            ("2026-12-14", 99, 101, 98, 100, 10000),
+            ("2026-12-15", 100, 100, 100, 100, 0),            # flat zero-volume synthetic holiday
+            ("2026-12-16", 102, 104, 101, 103, 10000),
+            ("2026-12-17", 104, 106, 103, 105, 10000),        # same session, excluded
+        ])
+        norm = LE.normalize_daily(daily)
+        prior = LE.previous_daily_bars(norm, date(2026, 12, 17))
+        self.assertEqual([d.date().isoformat() for d in prior.index],
+                         ["2026-12-14", "2026-12-16"])
+        self.assertEqual(float(prior["close"].iloc[-1]), 103.0)
+
+    def test_compute_symbol_metrics_formulas_and_breakout_proxy(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = synthetic_local_dataset(d)
+            intraday = LE.normalize_intraday(pd.read_pickle(Path(root) / "bars" / "5m" / "ALPHA.pkl"))
+            session = LE.select_session_bars(intraday, date(2026, 12, 17))
+            daily = LE.normalize_daily(pd.read_pickle(Path(root) / "bars" / "1d" / "ALPHA.pkl"))
+            prior = LE.previous_daily_bars(daily, date(2026, 12, 17))
+
+        # First positive-volume bar is 09:20; zero-volume 09:15 is excluded.
+        self.assertEqual(session.index[0].strftime("%H:%M"), "09:20")
+        m = LE.compute_symbol_metrics("ALPHA", session, prior)
+        self.assertEqual(m["prev_close"], 103.0)
+        self.assertEqual(m["ltp"], 100.0)
+        self.assertEqual(m["day_high"], 110.0)
+        self.assertEqual(m["day_low"], 99.0)
+        self.assertEqual(m["change_pct"], -2.91)
+        self.assertAlmostEqual(m["low_diff"], (100.0 - 99.0) / 99.0 * 100.0)
+        self.assertEqual(m["top_diff"], 9.09)
+        self.assertEqual(m["turnover_cr"], 0.12)
+        # R.Fac proxy: day range / mean abs daily close change over prior closes.
+        self.assertEqual(m["rfac"], round((110.0 - 99.0) / np.mean(np.abs(np.diff([100, 101, 103]))), 2))
+        self.assertEqual(m["rfac"], 7.33)
+
+        rows = LE.detect_breakouts(session, m["change_pct"])
+        self.assertEqual([r["param_2"] for r in rows], ["BULL", "BEAR"])
+        bull, bear = rows
+        self.assertEqual(bull["param_0"], -2.91)
+        self.assertEqual(bull["param_1"], 2.8)
+        self.assertEqual(bull["param_3"], "09:35")
+        self.assertEqual(bear["param_0"], -2.91)
+        self.assertEqual(bear["param_1"], -9.17)
+        self.assertEqual(bear["param_3"], "09:40")
+
+    def test_scanner_rows_selection_limits_ordering_and_raw_shape(self):
+        metrics = []
+        for i in range(60):
+            metrics.append({
+                "symbol": f"S{i:02d}",
+                "ltp": 100.0 + i,
+                "prev_close": 100.0,
+                "change_pct": float(i - 30),
+                "top_diff": float(60 - i),
+                "low_diff": float(i),
+                "turnover_cr": float(i * 10),
+                "rfac": float(i) / 10.0,
+            })
+        breakout = [{"Symbol": "ALPHA", "param_0": 1.0, "param_1": 2.0,
+                     "param_2": "BULL", "param_3": "09:35"}]
+        cats = LE.scanner_rows(metrics, breakout)
+
+        self.assertEqual(cats["breakout_beacon"], breakout)
+        gain = cats["top_gainers"]
+        self.assertEqual(len(gain), 25)
+        self.assertEqual([r["Symbol"] for r in gain[:2]], ["S59", "S58"])
+        self.assertEqual(gain[0]["param_2"], 29.0)
+        self.assertEqual(gain[0]["param_3"], 5.9)
+        self.assertEqual(gain[0]["param_0"], 159.0)
+        self.assertEqual(gain[0]["param_1"], 100.0)
+        losers = cats["top_losers"]
+        self.assertEqual(len(losers), 25)
+        self.assertEqual([r["Symbol"] for r in losers[:2]], ["S00", "S01"])
+        self.assertEqual(losers[0]["param_2"], -30.0)
+        self.assertEqual(losers[0]["param_3"], 0.0)
+
+        top_level = cats["top_level_stocks"]
+        self.assertEqual(len(top_level), 25)
+        self.assertEqual(top_level[0]["Symbol"], "S59")
+        self.assertEqual(top_level[0]["param_3"], 1.0)
+        low_level = cats["low_level_stocks"]
+        self.assertEqual(len(low_level), 25)
+        self.assertEqual(low_level[0]["Symbol"], "S00")
+        self.assertEqual(low_level[0]["param_3"], 0.0)
+
+        high = cats["high_powered_stocks"]
+        self.assertEqual(len(high), 50)
+        self.assertEqual(high[0]["Symbol"], "S59")
+        self.assertEqual(high[-1]["Symbol"], "S10")
+        self.assertEqual(high[0]["param_3"], 590.0)
+
+        boost = cats["intraday_boost"]
+        # rfac must be strictly > 1.0; S10 (rfac == 1.0) is excluded.
+        self.assertEqual(len(boost), 49)
+        self.assertEqual(boost[0]["Symbol"], "S59")
+        self.assertEqual(boost[-1]["Symbol"], "S11")
+        self.assertTrue(all(r["param_3"] > 1.0 for r in boost))
+        self.assertEqual([r["param_3"] for r in boost],
+                         sorted([r["param_3"] for r in boost], reverse=True))
+
+    def test_build_local_payload_meta_warnings_and_universe_rules(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = synthetic_local_dataset(d)
+            payload = LE.build_local_payload(as_of="2026-12-17", data_dir=root)
+
+        meta = payload["_local_meta"]
+        self.assertEqual(meta["as_of"], "2026-12-17")
+        self.assertEqual(meta["symbols_considered"], 4)  # NIFTY excluded
+        self.assertEqual(meta["symbols_included"], 2)
+        self.assertEqual(meta["symbols_skipped"], 2)
+        self.assertEqual(meta["source_timestamp"], "2026-12-17T09:45:00+05:30")
+        self.assertEqual(meta["label"], CFG.LOCAL_DATA_LABEL)
+        self.assertIn("NON-LIVE", meta["label"])
+        codes = {w["code"] for w in meta["warnings"]}
+        self.assertIn("local_missing_daily_file", codes)
+        self.assertIn("local_missing_session_bars", codes)
+        self.assertEqual({w["symbol"] for w in meta["warnings"]}, {"GAMMA", "DELTA"})
+        self.assertNotIn("param_", json.dumps(meta, default=str))
+
+        for cat in CFG.CATEGORIES:
+            self.assertIsInstance(payload[cat], list)
+            for row in payload[cat]:
+                self.assertNotEqual(row.get("Symbol"), "NIFTY")
+        self.assertEqual([r["Symbol"] for r in payload["top_gainers"]], ["BETA", "ALPHA"])
+        self.assertEqual(payload["top_gainers"][0]["param_2"], 1.49)
+        self.assertEqual(payload["top_gainers"][0]["param_3"], 4.67)
+        self.assertEqual(payload["top_gainers"][1]["param_3"], 7.33)
+        self.assertEqual([r["Symbol"] for r in payload["top_losers"]], ["ALPHA", "BETA"])
+        self.assertEqual(payload["top_losers"][0]["param_3"], 7.33)
+        self.assertEqual([r["Symbol"] for r in payload["high_powered_stocks"]], ["ALPHA", "BETA"])
+        self.assertEqual(payload["high_powered_stocks"][0]["param_3"], 0.12)
+        self.assertEqual([r["Symbol"] for r in payload["intraday_boost"]], ["ALPHA", "BETA"])
+        self.assertEqual(payload["intraday_boost"][0]["param_3"], 7.33)
+        breakouts = [(r["Symbol"], r["param_2"], r["param_3"]) for r in payload["breakout_beacon"]]
+        self.assertEqual(breakouts, [
+            ("ALPHA", "BULL", "09:35"),
+            ("ALPHA", "BEAR", "09:40"),
+            ("BETA", "BULL", "09:35"),
+        ])
+
+    def test_local_service_labels_non_live_and_never_exposes_raw_params(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = synthetic_local_dataset(d)
+            clock = Clock(datetime(2026, 12, 17, 9, 50, tzinfo=IST))
+            svc = PulseService(
+                cache_path=Path(d) / "local_cache.json", mode="local",
+                data_dir=root, as_of="2026-12-17", clock=clock,
+                fno_provider=lambda: ["ALPHA"],
+            )
+            meta = svc.meta()
+            self.assertEqual(meta["data_mode"], "local")
+            self.assertFalse(meta["demo"])
+            self.assertFalse(meta["source"]["is_live"])
+            self.assertEqual(meta["source"]["mode"], "local")
+            self.assertIsNone(meta["source"]["page"])
+            self.assertEqual(meta["source"]["name"], CFG.LOCAL_SOURCE_NAME)
+            self.assertEqual(meta["source"]["label"], CFG.LOCAL_DATA_LABEL)
+            self.assertIn("NON-LIVE", meta["source"]["label"])
+            self.assertEqual(meta["source_timestamp"], "2026-12-17T09:45:00+05:30")
+            self.assertEqual(meta["source_timestamp_note"], CFG.LOCAL_TIMESTAMP_NOTE)
+            self.assertFalse(meta["stale"])
+            self.assertTrue(meta["cache_present"])
+            self.assertIn("local_missing_daily_file", {w["code"] for w in meta["warnings"]})
+
+            ov = svc.overview()
+            self.assertEqual(ov["data_mode"], "local")
+            self.assertEqual(ov["counts"]["breakout_beacon"]["constituent_count"], 3)
+            self.assertEqual(ov["counts"]["top_gainers"]["constituent_count"], 2)
+            self.assertEqual(ov["counts"]["intraday_boost"]["constituent_count"], 2)
+
+            gainers = svc.category("top_gainers")
+            self.assertEqual([r["symbol"] for r in gainers["records"]], ["BETA", "ALPHA"])
+            self.assertEqual(set(gainers["records"][0].keys()), {"symbol", "change_pct", "rfac"})
+            self.assertEqual(gainers["records"][0]["rfac"], 4.67)
+            self.assertEqual(gainers["records"][1]["rfac"], 7.33)
+            breakout = svc.category("breakout_beacon")
+            self.assertEqual([r["symbol"] for r in breakout["records"]],
+                             ["ALPHA", "ALPHA", "BETA"])
+            self.assertEqual([r["direction"] for r in breakout["records"]],
+                             ["BEAR", "BULL", "BULL"])
+
+            fno = svc.category("top_gainers", {"scope": "fno"})
+            self.assertEqual([r["symbol"] for r in fno["records"]], ["ALPHA"])
+            self.assertEqual(fno["constituent_count"], 2)
+            self.assertEqual(fno["scope_count"], 1)
+
+            dump = json.dumps([meta, ov, gainers, breakout, fno])
+            self.assertNotIn("param_", dump)
+            self.assertNotIn("param_", " ".join(w["message"] for w in meta["warnings"]))
+
+            cached = json.loads((Path(d) / "local_cache.json").read_text(encoding="utf-8"))
+            self.assertEqual(cached["data_mode"], "local")
+            self.assertIn("raw", cached)
+            self.assertIn("param_0", cached["raw"]["top_gainers"][0])
+
+    def test_local_service_without_bars_reports_local_non_live_no_data_meta(self):
+        with tempfile.TemporaryDirectory() as d:
+            empty = Path(d) / "empty"
+            empty.mkdir()
+            svc = PulseService(
+                cache_path=Path(d) / "local_cache.json", mode="local",
+                data_dir=empty, as_of="2026-12-17", clock=Clock(),
+                fno_provider=lambda: sorted(FNO_STUB),
+            )
+            res = svc.refresh(force=True)
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["status"], "failed")
+            self.assertIn("no local 5m stock bar files", res["error"])
+            meta = svc.meta()
+            self.assertEqual(meta["data_mode"], "local")
+            self.assertFalse(meta["demo"])
+            self.assertFalse(meta["source"]["is_live"])
+            self.assertEqual(meta["source"]["label"], CFG.LOCAL_DATA_LABEL)
+            self.assertFalse(meta["cache_present"])
+            self.assertIn("no_data", {w["code"] for w in meta["warnings"]})
+            self.assertNotIn("param_", json.dumps(meta))
+
+    def test_calibration_report_is_explicitly_offline_reference_only(self):
+        local_payload = {
+            "_local_meta": {"as_of": "2026-12-17", "symbols_included": 2},
+            "top_gainers": [
+                {"Symbol": "TCS", "param_0": 101, "param_1": 100, "param_2": 1.0, "param_3": 2.0},
+                {"Symbol": "INFY", "param_0": 99, "param_1": 100, "param_2": -1.0, "param_3": 1.5},
+            ],
+            "breakout_beacon": [
+                {"Symbol": "TCS", "param_0": 1.0, "param_1": 2.0, "param_2": "BULL", "param_3": "09:35"},
+            ],
+        }
+        observed_payload = {"data": {
+            "top_gainers": [
+                {"Symbol": "TCS", "param_2": 0.8, "param_3": 2.2},
+                {"Symbol": "INFY", "param_2": -0.5, "param_3": 1.3},
+            ],
+            "breakout_beacon": [
+                {"Symbol": "TCS", "param_1": 1.5, "param_2": "BULL", "param_3": "09:40"},
+            ],
+        }}
+        report = LE.calibration_report(local_payload, observed_payload)
+        self.assertEqual(report["label"],
+                         "OFFLINE CALIBRATION ONLY — local proxy vs static observed fixture (non-live)")
+        self.assertEqual(report["as_of"], "2026-12-17")
+        self.assertEqual(set(report["categories"]), set(CFG.CATEGORIES))
+        self.assertEqual(report["categories"]["top_gainers"]["symbol_overlap"], 2)
+        self.assertEqual(report["metrics"]["top_gainers"]["change_pct_error"]["n"], 2)
+        self.assertEqual(report["metrics"]["breakout_beacon"]["matched_symbol_direction"], 1)
+        self.assertEqual(report["metrics"]["breakout_beacon"]["event_time_within_10_minutes"], 1)
+
+
+class LocalSyncTest(unittest.TestCase):
+    """Offline tests for the current-session 5m bar sync helper and integration."""
+
+    def _session_frame(self, base_date="2026-12-18", closes=(100.0, 101.0, 102.0)):
+        rows = []
+        times = ("09:20", "09:25", "09:30", "09:35")
+        for t, c in zip(times, closes):
+            rows.append((f"{base_date} {t}", c - 1, c + 1, c - 2, c, 1000))
+        return bars_frame(rows)
+
+    def test_fetch_latest_5m_parses_and_filters_session(self):
+        ts = [
+            datetime(2026, 12, 18, 9, 10, tzinfo=IST),
+            datetime(2026, 12, 18, 9, 15, tzinfo=IST),
+            datetime(2026, 12, 18, 9, 20, tzinfo=IST),
+            datetime(2026, 12, 18, 15, 35, tzinfo=IST),
+        ]
+        payload = {
+            "chart": {
+                "result": [{
+                    "timestamp": [int(t.timestamp()) for t in ts],
+                    "indicators": {"quote": [{
+                        "open": [1, 10, 11, 12],
+                        "high": [1, 12, 13, 13],
+                        "low": [1, 9, 10, 11],
+                        "close": [1, 11, 12, 12],
+                        "volume": [0, 100, None, 200],
+                    }]},
+                }]
+            }
+        }
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return json.dumps(payload).encode("utf-8")
+
+        seen = {}
+
+        def opener(req, timeout=None):
+            seen["url"] = req.full_url
+            seen["timeout"] = timeout
+            return Resp()
+
+        df = BS.fetch_latest_5m("reliance", opener=opener, timeout=7)
+        self.assertIn("RELIANCE.NS", seen["url"])
+        self.assertIn("interval=5m", seen["url"])
+        self.assertEqual(seen["timeout"], 7)
+        self.assertEqual(len(df), 2)
+        self.assertEqual(list(df.columns), ["open", "high", "low", "close", "volume"])
+        self.assertEqual(df["volume"].tolist(), [100.0, 0.0])
+        self.assertEqual(df.index[0], pd.Timestamp("2026-12-18 09:15", tz=IST))
+
+    def test_sync_latest_5m_cache_and_partial_failure_preserves_bars(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d) / "intraday_sync.pkl"
+            alpha = self._session_frame(closes=(100, 101, 102, 103))
+            beta = self._session_frame(closes=(200, 201, 202, 203))
+
+            def fetch_ok(sym):
+                return {"ALPHA": alpha, "BETA": beta}[sym]
+
+            res = BS.sync_latest_5m(
+                ["ALPHA", "BETA", "NIFTY"], session_date="2026-12-18",
+                cache_path=cache, fetch_fn=fetch_ok,
+                now=datetime(2026, 12, 18, 11, 50, tzinfo=IST), max_workers=2,
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["session_date"], "2026-12-18")
+            self.assertEqual(res["requested"], 2)  # NIFTY excluded
+            self.assertEqual(res["updated"], 2)
+            self.assertEqual(res["failed"], 0)
+            self.assertEqual(res["synced_at"], "2026-12-18T11:50:00+05:30")
+            self.assertEqual(set(res["bars"]), {"ALPHA", "BETA"})
+            stored = BS.load_sync_cache(cache)
+            self.assertEqual(stored["session_date"], "2026-12-18")
+            self.assertEqual(len(stored["bars"]["ALPHA"]), 4)
+
+            alpha2 = self._session_frame(closes=(101, 102, 103, 104))
+
+            def fetch_partial(sym):
+                if sym == "BETA":
+                    raise BS.BarSyncError("HTTP 429")
+                return alpha2
+
+            res2 = BS.sync_latest_5m(
+                ["ALPHA", "BETA"], session_date="2026-12-18",
+                cache_path=cache, fetch_fn=fetch_partial,
+                now=datetime(2026, 12, 18, 11, 55, tzinfo=IST), max_workers=2,
+            )
+            self.assertTrue(res2["ok"])
+            self.assertEqual(res2["updated"], 1)
+            self.assertEqual(res2["preserved"], 1)
+            self.assertEqual(res2["failed"], 1)
+            self.assertEqual(res2["bars"]["BETA"]["close"].iloc[-1], 203.0)
+            self.assertEqual(res2["bars"]["ALPHA"]["close"].iloc[-1], 104.0)
+            stored2 = BS.load_sync_cache(cache)
+            self.assertEqual(set(stored2["bars"]), {"ALPHA", "BETA"})
+            self.assertEqual(stored2["synced_at"], "2026-12-18T11:55:00+05:30")
+
+    def test_data_source_local_sync_offline_and_store_is_isolated(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(synthetic_local_dataset(d))
+            cache = Path(d) / "mp" / "intraday_sync.pkl"
+            called = []
+            lock = threading.Lock()
+
+            def fake_fetch(sym):
+                with lock:
+                    called.append(sym)
+                return pd.read_pickle(root / "bars" / "5m" / f"{sym}.pkl")
+
+            payload = DS.retrieve(
+                "local", data_dir=root, sync=True, sync_fn=fake_fetch,
+                sync_cache_path=cache, sync_now=datetime(2026, 12, 17, 9, 50, tzinfo=IST),
+            )
+            meta = payload["_local_meta"]
+            self.assertEqual(sorted(called), ["ALPHA", "BETA", "DELTA", "GAMMA"])
+            self.assertEqual(meta["bar_source"], "5m_sync")
+            self.assertEqual(meta["as_of"], "2026-12-17")
+            self.assertEqual(meta["synced_at"], "2026-12-17T09:50:00+05:30")
+            self.assertTrue(meta["sync"]["ok"])
+            self.assertEqual(meta["sync"]["session_date"], "2026-12-17")
+            self.assertEqual(meta["source_timestamp"], "2026-12-17T09:45:00+05:30")
+            self.assertTrue(cache.exists())
+            self.assertNotIn("param_", json.dumps(meta, default=str))
+            self.assertEqual([r["Symbol"] for r in payload["top_gainers"]], ["BETA", "ALPHA"])
+            self.assertEqual([r["Symbol"] for r in payload["top_losers"]], ["ALPHA", "BETA"])
+
+    def test_local_service_sync_freshness_uses_sync_time_not_bar_start(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(synthetic_local_dataset(d))
+            clock = Clock(datetime(2026, 12, 17, 9, 50, tzinfo=IST))
+            lock = threading.Lock()
+
+            def fake_fetch(sym):
+                with lock:
+                    return pd.read_pickle(root / "bars" / "5m" / f"{sym}.pkl")
+
+            svc = PulseService(
+                cache_path=Path(d) / "local_cache.json", mode="local",
+                data_dir=root, clock=clock, bar_sync=True,
+                bar_sync_fn=fake_fetch,
+                bar_sync_cache_path=Path(d) / "mp" / "intraday_sync.pkl",
+                fno_provider=lambda: ["ALPHA"],
+            )
+            meta = svc.meta()
+            self.assertEqual(meta["data_mode"], "local")
+            self.assertEqual(meta["source_timestamp"], "2026-12-17T09:45:00+05:30")
+            self.assertEqual(meta["local_as_of"], "2026-12-17")
+            self.assertEqual(meta["local_sync"]["synced_at"], "2026-12-17T09:50:00+05:30")
+            self.assertFalse(meta["stale"])
+
+            # 2 minutes later the bar-start timestamp is older than 5m, but the
+            # sync/compute timestamp is recent so the local snapshot is fresh.
+            clock.advance(120)
+            meta2 = svc.meta()
+            self.assertFalse(meta2["stale"])
+
+            # A forced refresh re-syncs with the current clock time.
+            clock.advance(120)
+            res = svc.refresh(force=True)
+            self.assertTrue(res["ok"])
+            meta3 = svc.meta()
+            self.assertEqual(meta3["local_sync"]["synced_at"], "2026-12-17T09:54:00+05:30")
+            self.assertEqual(meta3["retrieved_at"], "2026-12-17T09:54:00+05:30")
+            self.assertFalse(meta3["stale"])
+
+    def test_local_freshness_flags_previous_session_as_of(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(synthetic_local_dataset(d))
+            clock = Clock(datetime(2026, 12, 18, 9, 20, tzinfo=IST))
+            svc = PulseService(
+                cache_path=Path(d) / "cache.json", mode="local",
+                data_dir=root, as_of="2026-12-17", clock=clock,
+                fno_provider=lambda: ["ALPHA"],
+            )
+            meta = svc.meta()
+            self.assertTrue(meta["stale"])
+            self.assertIn(meta["stale_reason"], ("cache_age", "stale_session_date", "source_timestamp_age"))
+            # Direct freshness check with recent retrieval but old session date.
+            fr = svc._freshness({
+                "data_mode": "local",
+                "retrieved_at": "2026-12-18T09:19:00+05:30",
+                "source_timestamp": "2026-12-17T09:45:00+05:30",
+                "local_synced_at": "2026-12-18T09:19:00+05:30",
+                "local_as_of": "2026-12-17",
+            }, now=datetime(2026, 12, 18, 9, 20, tzinfo=IST))
+            self.assertTrue(fr["stale"])
+            self.assertEqual(fr["stale_reason"], "stale_session_date")
 
 
 class ApiRouteTest(unittest.TestCase):
@@ -908,6 +1571,11 @@ class FrontendIntegrationTest(unittest.TestCase):
         self.assertIn("constituent_count", html)
         self.assertIn("constituent\" + (total === 1", html)
         self.assertIn("DEMO FIXTURE — NOT LIVE", html)
+        self.assertIn("OBSERVED FIXTURE — NOT LIVE", html)
+        self.assertIn("LOCAL COMPUTED — NON-LIVE", html)
+        self.assertIn("TRADEFINDER REFERENCE — MANUAL ONLY", html)
+        self.assertIn('m.data_mode === "reference"', html)
+        self.assertIn('ts-label', html)
         self.assertIn("F&O stocks only", html)
         self.assertIn("search", html)
         self.assertIn("data-sort", html)

@@ -19,9 +19,16 @@ DATA_DIR = PROJECT_DIR / "data"
 FIXTURE_PATH = PACKAGE_DIR / "fixtures" / "demo_response.json"
 OBSERVED_FIXTURE_PATH = PACKAGE_DIR / "fixtures" / "observed_2026-12-17_response.json"
 CACHE_PATH = DATA_DIR / "market_pulse" / "cache.json"
-LIVE_CACHE_PATH = DATA_DIR / "market_pulse" / "live_cache.json"
+LOCAL_CACHE_PATH = DATA_DIR / "market_pulse" / "local_cache.json"
+LOCAL_INTRADAY_SYNC_PATH = DATA_DIR / "market_pulse" / "intraday_sync.pkl"
+REFERENCE_CACHE_PATH = DATA_DIR / "market_pulse" / "reference_cache.json"
+# Backwards-compatible name for the manual TradeFinder reference cache.
+LIVE_CACHE_PATH = REFERENCE_CACHE_PATH
 FNO_META_PATH = DATA_DIR / "fno_meta.json"
 ENV_FILE = PROJECT_DIR / ".env"
+BARS_DIR = DATA_DIR / "bars"
+
+MODES = ("local", "fixture", "reference")
 
 CATEGORIES = (
     "breakout_beacon",
@@ -44,18 +51,25 @@ CATEGORY_LABELS = {
 }
 
 CATEGORY_NOTES = {
-    "breakout_beacon": "Source columns: SGN, Symbol, %, SGN %, Time. % is verified versus previous close; SGN and SGN % are source-reported (the exact SGN % magnitude formula is not independently verified).",
-    "intraday_boost": "Source columns: Symbol, %, R.Fac. % is verified versus previous close; R.Fac is shown as supplied by the source and its exact formula/units are not independently verified.",
-    "top_level_stocks": "Source columns: Symbol, %, Diff. % is verified versus previous close; Diff is the source-reported value (exact formula not independently verified).",
-    "low_level_stocks": "Source columns: Symbol, %, Diff. % is verified versus previous close; Diff is source-reported percentage above running day low = (LTP - day low) / day low * 100, unrounded in the API and shown at 2 decimals by the source UI.",
-    "top_gainers": "Source columns: Symbol, %, R.Fac. % is verified versus previous close; R.Fac is shown as supplied by the source and its exact formula/units are not independently verified.",
-    "top_losers": "Source columns: Symbol, %, R.Fac. % is verified versus previous close; R.Fac is shown as supplied by the source and its exact formula/units are not independently verified.",
-    "high_powered_stocks": "Source columns: Symbol, %, T.O. % is verified versus previous close; T.O. is source-reported cash-segment turnover in the source's rupee-crore scale, shown at 2 decimals without claiming a derived score.",
+    "breakout_beacon": "Columns match the source layout: SGN, Symbol, %, SGN %, Time. Local mode is a non-live proxy: % = round((LTP - prev close)/prev close*100, 2); BULL/BEAR is the first break of the first 3 positive-volume 5m bars' range; SGN % is the favorable excursion from event-bar open to the session extreme (BULL future high, BEAR future low); Time is the event 5m bar timestamp. The source event rule is not fully verified.",
+    "intraday_boost": "Columns: Symbol, %, R.Fac. Local mode is a non-live proxy: % = round((LTP - prev close)/prev close*100, 2); R.Fac = day range divided by mean absolute daily close change over up to 40 prior sessions (source formula/units are not verified). Rows are local symbols with proxy R.Fac > 1.0.",
+    "top_level_stocks": "Columns: Symbol, %, Diff. Local mode is a non-live proxy: % = round((LTP - prev close)/prev close*100, 2); Diff = round((day high - LTP)/day high*100, 2), the 25 nearest local highs. Source values are also tiny two-decimal differences.",
+    "low_level_stocks": "Columns: Symbol, %, Diff. Local mode is a non-live proxy: % = round((LTP - prev close)/prev close*100, 2); Diff = unrounded (LTP - day low)/day low*100, the 25 nearest local lows (displayed at 2 decimals by the UI). Formula verified against observed source rows.",
+    "top_gainers": "Columns: Symbol, %, R.Fac. Local mode is a non-live proxy: % = round((LTP - prev close)/prev close*100, 2); R.Fac = day range divided by mean absolute daily close change over up to 40 prior sessions (source formula/units not verified). Top 25 local symbols by % descending.",
+    "top_losers": "Columns: Symbol, %, R.Fac. Local mode is a non-live proxy: % = round((LTP - prev close)/prev close*100, 2); R.Fac = day range divided by mean absolute daily close change over up to 40 prior sessions (source formula/units not verified). Top 25 local symbols by % ascending.",
+    "high_powered_stocks": "Columns: Symbol, %, T.O. Local mode is a non-live proxy: % = round((LTP - prev close)/prev close*100, 2); T.O. = round(sum(5m close * volume)/1e7, 2) in rupees crore, the 50 highest local turnover rows. Local volume feeds differ from the source, so T.O. is approximate.",
 }
 
 SOURCE_NAME = "TradeFinder Market Pulse"
 SOURCE_PAGE = "https://tradefinder.in/marketPulse"
 SOURCE_ENDPOINT = "https://tradefinder.in/api_be/data/market_pulse"
+
+LOCAL_SOURCE_NAME = "Market Pulse local engine (5m synced local bars)"
+LOCAL_DATA_LABEL = "LOCAL COMPUTED — NON-LIVE (today's local 5m bars)"
+LOCAL_DATA_NOTE = "Calculated by Market Pulse's local engine from Yahoo-derived local 5m/1d bar files, with current-session 5m bars synced on refresh. Scanner columns are documented local proxies, not TradeFinder vendor values; no trade signals or recommendations."
+LOCAL_TIMESTAMP_NOTE = "Local snapshot timestamp is the latest included completed positive-volume 5m bar timestamp (bar start); it is not a TradeFinder source timestamp."
+REFERENCE_LABEL = "TRADEFINDER REFERENCE — MANUAL ONLY"
+REFERENCE_NOTE = "Manual reference/calibration fetch from TradeFinder using the user's own token; never used by the default runtime and not refreshed automatically."
 
 # ---------------------------------------------------------------------------
 # Central field mapping.  ``source_field`` is internal only and is never sent
@@ -257,12 +271,12 @@ CATEGORY_COLUMNS = {
 HIDDEN_FIELDS = [
     {
         "label": "Underlying price inputs (LTP / previous close / open)",
-        "reason": "Kept internal/raw for formula cross-checks; the source tables do not expose these as displayed columns.",
+        "reason": "Kept internal/raw for formula cross-checks; the scanner tables do not expose these as displayed columns, in either source-reference or local-proxy mode.",
         "categories": ["intraday_boost", "top_level_stocks", "low_level_stocks", "top_gainers", "top_losers", "high_powered_stocks"],
     },
     {
-        "label": "Exact formulas for source-reported score values",
-        "reason": "Breakout SGN % magnitude, Top Level Diff and generic R.Fac are shown only as source-supplied numeric values; their exact formulas/units are not independently verified.",
+        "label": "Exact source formulas for score values",
+        "reason": "Exact source R.Fac, Top Level Diff, breakout event detection and SGN % magnitude are not fully verified. Local mode uses the documented proxy formulas in each panel and never claims they are source-identical.",
         "categories": ["breakout_beacon", "top_level_stocks", "intraday_boost", "top_gainers", "top_losers"],
     },
     {
@@ -321,14 +335,40 @@ def _env_value(name, default=None):
     return _parse_env_file().get(name, default)
 
 
+def normalize_mode(value, default="local"):
+    """Map mode names to the three supported runtime modes.
+
+    ``local`` is the product default (local 5m/1d bar computation).
+    ``fixture`` is the clearly labelled synthetic/observed demo mode.
+    ``reference`` is the explicit manual-only TradeFinder reference mode;
+    legacy ``live``/``tradefinder``/``demo`` spellings are mapped for safety.
+    """
+    mode = str(value or "").strip().lower()
+    aliases = {
+        "local": "local",
+        "fixture": "fixture",
+        "demo": "fixture",
+        "observed": "fixture",
+        "reference": "reference",
+        "live": "reference",
+        "tradefinder": "reference",
+    }
+    return aliases.get(mode, default)
+
+
 def cache_path_for_mode(mode):
-    """Keep fixture/demo and live caches separate so one cannot mask the other."""
-    return LIVE_CACHE_PATH if (mode or "").strip().lower() == "live" else CACHE_PATH
+    """Keep local, fixture/demo and manual-reference caches separate."""
+    mode = normalize_mode(mode)
+    if mode == "local":
+        return LOCAL_CACHE_PATH
+    if mode == "reference":
+        return REFERENCE_CACHE_PATH
+    return CACHE_PATH
 
 
 def env_source_mode():
-    mode = str(_env_value("MARKET_PULSE_SOURCE", "fixture") or "fixture").strip().lower()
-    return mode if mode in ("fixture", "live") else "fixture"
+    mode = normalize_mode(_env_value("MARKET_PULSE_SOURCE", "local"))
+    return mode if mode in MODES else "local"
 
 
 def env_token():
