@@ -313,7 +313,7 @@ h1 span{color:var(--blue)}
       <section class="panel" id="panel-${esc(c.id)}" data-cat="${esc(c.id)}">
         <div class="phead">
           <div class="ptitle"><h2>${esc(c.label)}</h2><span class="pcount" id="count-${esc(c.id)}">—</span></div>
-          <div class="pnote" title="${esc(c.note)}">${esc(c.note)}</div>
+          <!-- pnote disabled: CATEGORY_NOTES from config.py hidden from UI -->
           <div class="pctl">
             <input id="search-${esc(c.id)}" type="search" placeholder="Search symbol…" autocomplete="off" aria-label="Search ${esc(c.label)}">
             <span class="pfiltered" id="filtered-${esc(c.id)}"></span>
