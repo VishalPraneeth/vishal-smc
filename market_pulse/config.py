@@ -19,7 +19,9 @@ DATA_DIR = PROJECT_DIR / "data"
 FIXTURE_PATH = PACKAGE_DIR / "fixtures" / "demo_response.json"
 OBSERVED_FIXTURE_PATH = PACKAGE_DIR / "fixtures" / "observed_2026-12-17_response.json"
 CACHE_PATH = DATA_DIR / "market_pulse" / "cache.json"
+LIVE_CACHE_PATH = DATA_DIR / "market_pulse" / "live_cache.json"
 FNO_META_PATH = DATA_DIR / "fno_meta.json"
+ENV_FILE = PROJECT_DIR / ".env"
 
 CATEGORIES = (
     "breakout_beacon",
@@ -287,22 +289,59 @@ SCOPE_LABELS = {"all": "All source stocks", "fno": "F&O stocks only"}
 # Runtime settings (environment overrides; fixture/demo is the default)
 # ---------------------------------------------------------------------------
 
+def _parse_env_file(path=None):
+    """Parse KEY=VALUE pairs from the local gitignored .env file."""
+    p = Path(path) if path else ENV_FILE
+    try:
+        text = p.read_text(encoding="utf-8-sig")
+    except OSError:
+        return {}
+    out = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not key:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        out[key] = value
+    return out
+
+
+def _env_value(name, default=None):
+    """Return a real environment variable first, then local .env value."""
+    if name in os.environ:
+        return os.environ[name]
+    return _parse_env_file().get(name, default)
+
+
+def cache_path_for_mode(mode):
+    """Keep fixture/demo and live caches separate so one cannot mask the other."""
+    return LIVE_CACHE_PATH if (mode or "").strip().lower() == "live" else CACHE_PATH
+
+
 def env_source_mode():
-    mode = os.environ.get("MARKET_PULSE_SOURCE", "fixture").strip().lower()
+    mode = str(_env_value("MARKET_PULSE_SOURCE", "fixture") or "fixture").strip().lower()
     return mode if mode in ("fixture", "live") else "fixture"
 
 
 def env_token():
-    return os.environ.get("MARKET_PULSE_API_TOKEN", "").strip()
+    return str(_env_value("MARKET_PULSE_API_TOKEN", "") or "").strip()
 
 
 def env_api_url():
-    return os.environ.get("MARKET_PULSE_API_URL", SOURCE_ENDPOINT).strip() or SOURCE_ENDPOINT
+    return str(_env_value("MARKET_PULSE_API_URL", SOURCE_ENDPOINT) or SOURCE_ENDPOINT).strip() or SOURCE_ENDPOINT
 
 
 def env_float(name, default):
     try:
-        v = float(os.environ.get(name, default))
+        v = float(_env_value(name, default))
         return v if v > 0 else default
     except (TypeError, ValueError):
         return default

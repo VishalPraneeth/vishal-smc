@@ -61,7 +61,7 @@ class PulseService:
         self.poll_interval = float(poll_interval if poll_interval is not None else CFG.poll_interval_seconds())
         self.stale_after = float(stale_after if stale_after is not None else CFG.stale_after_seconds())
         self.clock = clock or _default_clock
-        self.cache = cache or CACHE.PulseCache(cache_path)
+        self.cache = cache or CACHE.PulseCache(cache_path or CFG.cache_path_for_mode(self.mode))
         self._retrieve_fn = retrieve_fn or self._default_retrieve
         self._fno_provider = fno_provider or CFG.load_fno_universe
         self._fno = None
@@ -96,7 +96,7 @@ class PulseService:
     def _load_cache_locked(self):
         if self._memory is not None:
             return self._memory
-        snap = self.cache.load()
+        snap = self._cache_load_matching_mode()
         if snap is not None:
             # Normalize structural shape defensively for older/hand-edited caches.
             cats = snap.get("categories")
@@ -107,6 +107,14 @@ class PulseService:
                     cats[cat] = []
             self._memory = snap
         return self._memory
+
+    def _cache_load_matching_mode(self):
+        snap = self.cache.load()
+        if snap is not None:
+            cached_mode = snap.get("data_mode")
+            if cached_mode not in (None, self.mode):
+                return None
+        return snap
 
     def _get_snapshot(self):
         with self._lock:
@@ -241,7 +249,7 @@ class PulseService:
             except Exception as e:
                 with self._lock:
                     if self._memory is None:
-                        self._memory = self.cache.load()
+                        self._memory = self._cache_load_matching_mode()
                     self._state.update({
                         "last_refresh_ok": False,
                         "last_error": str(e),

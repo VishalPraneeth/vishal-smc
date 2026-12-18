@@ -5,6 +5,7 @@ cache directory and either the bundled demo fixture or an in-memory payload.
 """
 import copy
 import json
+import os
 import tempfile
 import threading
 import time
@@ -639,6 +640,34 @@ class ServiceAndScannerTest(unittest.TestCase):
             self.assertFalse(meta["cache_present"])
             self.assertFalse(meta["demo"])
 
+    def test_stale_cache_never_masks_live_mode(self):
+        shared = Path(self.tmp.name) / "shared_cache.json"
+        fx = PulseService(
+            cache_path=shared, mode="fixture", clock=self.clock,
+            fno_provider=lambda: sorted(FNO_STUB),
+            retrieve_fn=lambda: copy.deepcopy(self.raw),
+        )
+        self.assertEqual(fx.overview()["data_mode"], "fixture")
+        calls = {"n": 0}
+
+        def live_retrieve():
+            calls["n"] += 1
+            return {"status": "SUCCESS", "payload": {"data": {"top_gainers": [
+                {"Symbol": "TCS", "param_0": 100, "param_1": 99, "param_2": 1.01, "param_3": 2.5}
+            ]}}}
+
+        lv = PulseService(
+            cache_path=shared, mode="live", token="test-token", clock=self.clock,
+            fno_provider=lambda: sorted(FNO_STUB), retrieve_fn=live_retrieve,
+        )
+        ov = lv.overview()
+        self.assertEqual(calls["n"], 1)
+        self.assertEqual(ov["data_mode"], "live")
+        self.assertFalse(ov["demo"])
+        self.assertEqual(ov["counts"]["top_gainers"]["constituent_count"], 1)
+        self.assertEqual(lv.category("top_gainers")["records"][0]["symbol"], "TCS")
+        self.assertNotEqual(CFG.cache_path_for_mode("live"), CFG.cache_path_for_mode("fixture"))
+
     def test_existing_fno_universe_reused_when_present(self):
         if not CFG.FNO_META_PATH.exists():
             self.skipTest("F&O metadata file is not present in this checkout")
@@ -649,6 +678,25 @@ class ServiceAndScannerTest(unittest.TestCase):
 
 
 class DataSourceTest(unittest.TestCase):
+    def test_local_env_file_configures_live_mode_without_committing_token(self):
+        with tempfile.TemporaryDirectory() as d:
+            env_file = Path(d) / ".env"
+            env_file.write_text(
+                "# local live settings\n"
+                "MARKET_PULSE_SOURCE=live\n"
+                "MARKET_PULSE_API_TOKEN='secret-token'\n"
+                "MARKET_PULSE_POLL_SECONDS=30\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with mock.patch.object(CFG, "ENV_FILE", env_file):
+                    self.assertEqual(CFG.env_source_mode(), "live")
+                    self.assertEqual(CFG.env_token(), "secret-token")
+                    self.assertEqual(CFG.poll_interval_seconds(), 30.0)
+                    # Real environment variables take precedence over .env.
+                    os.environ["MARKET_PULSE_SOURCE"] = "fixture"
+                    self.assertEqual(CFG.env_source_mode(), "fixture")
+
     def test_fixture_and_missing_fixture(self):
         raw = DS.load_fixture()
         self.assertIsInstance(raw, dict)
